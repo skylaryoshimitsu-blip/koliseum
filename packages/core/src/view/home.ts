@@ -1,0 +1,233 @@
+/**
+ * What the Home screen shows, derived from the rows the dashboard can read.
+ *
+ * Kept out of the components so the rules — what counts as an open pull
+ * request, when a sync is stale, when a token is close to expiring — can be
+ * tested directly instead of through a rendered page.
+ */
+
+import type {
+  Connection, Project, Provider, Resource, SyncState,
+} from "../types.ts";
+import type { StoredEvent } from "../store/rows.ts";
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** A sync older than this is shown amber. */
+export const STALE_AFTER_MINUTES = 15;
+/** A token within this many days of expiry is flagged. */
+export const EXPIRY_WARNING_DAYS = 14;
+/**
+ * Pull requests are counted from events seen in this window.
+ *
+ * Events are append-only observations, not current state: a pull request that
+ * closes simply stops producing them. Within the sync cadence this window is
+ * a good proxy for "open now", but it is a proxy, and a repository that has
+ * gone quiet enough to drop to the daily cadence can lag by up to a day.
+ */
+export const OPEN_PR_WINDOW_HOURS = 25;
+
+export interface ProjectCard {
+  project: Project;
+  resourceCount: number;
+  lastDeployAt: string | null;
+  openPullRequests: number;
+  /** True when the pull-request figure may lag, so the UI can say so. */
+  pullRequestCountIsApproximate: boolean;
+}
+
+export interface ConnectionFlag {
+  connection: Connection;
+  /** Whole days until the token expires; null when it never does. */
+  daysUntilExpiry: number | null;
+  expiringSoon: boolean;
+  healthy: boolean;
+}
+
+export interface Freshness {
+  lastSyncedAt: string | null;
+  minutesAgo: number | null;
+  stale: boolean;
+}
+
+export interface UnassignedGroup {
+  provider: Provider;
+  resources: Resource[];
+}
+
+/** Resources nobody has grouped yet, and that have not been hidden. */
+export function unassignedByProvider(resources: Resource[]): UnassignedGroup[] {
+  const waiting = resources.filter(
+    (r) => r.projectId === null && !r.hidden && !r.archived,
+  );
+  const order: Provider[] = ["github", "vercel", "supabase"];
+  return order
+    .map((provider) => ({
+      provider,
+      resources: waiting
+        .filter((r) => r.provider === provider)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    }))
+    .filter((group) => group.resources.length > 0);
+}
+
+/** One card per project, pinned first, then by name. */
+export function projectCards(
+  projects: Project[],
+  resources: Resource[],
+  events: StoredEvent[],
+  now: Date,
+): ProjectCard[] {
+  const byProject = new Map<string, Resource[]>();
+  for (const resource of resources) {
+    if (resource.projectId === null) continue;
+    const list = byProject.get(resource.projectId) ?? [];
+    list.push(resource);
+    byProject.set(resource.projectId, list);
+  }
+
+  const cutoff = now.getTime() - OPEN_PR_WINDOW_HOURS * HOUR_MS;
+
+  return projects
+    .map((project) => {
+      const own = byProject.get(project.id) ?? [];
+      const ids = new Set(own.map((r) => r.id));
+      // An event belongs to this project through the resource it was recorded
+      // against. Its own project_id is only set for events stored after the
+      // resource was grouped, so it cannot be relied on alone.
+      const mine = events.filter(
+        (e) =>
+          (e.resourceId !== null && ids.has(e.resourceId)) ||
+          e.projectId === project.id,
+      );
+
+      let lastDeployAt: string | null = null;
+      const prNumbers = new Set<string>();
+      let anyQuietSource = false;
+
+      for (const event of mine) {
+        if (event.type.startsWith("deployment.")) {
+          if (
+            lastDeployAt === null ||
+            Date.parse(event.occurredAt) > Date.parse(lastDeployAt)
+          ) {
+            lastDeployAt = event.occurredAt;
+          }
+        }
+        if (event.type === "pull_request.open") {
+          const at = Date.parse(event.occurredAt);
+          if (at >= cutoff) {
+            const repo = String(event.payload["repo"] ?? "");
+            const number = String(event.payload["number"] ?? "");
+            if (number.length > 0) prNumbers.add(`${repo}#${number}`);
+          } else {
+            anyQuietSource = true;
+          }
+        }
+      }
+
+      return {
+        project,
+        resourceCount: own.length,
+        lastDeployAt,
+        openPullRequests: prNumbers.size,
+        pullRequestCountIsApproximate: anyQuietSource,
+      };
+    })
+    .sort((a, b) => {
+      if (a.project.pinned !== b.project.pinned) return a.project.pinned ? -1 : 1;
+      return a.project.name.localeCompare(b.project.name);
+    });
+}
+
+export function connectionFlags(
+  connections: Connection[],
+  now: Date,
+): ConnectionFlag[] {
+  return connections
+    .map((connection) => {
+      const daysUntilExpiry =
+        connection.expiresAt === null
+          ? null
+          : Math.floor((Date.parse(connection.expiresAt) - now.getTime()) / DAY_MS);
+      return {
+        connection,
+        daysUntilExpiry,
+        expiringSoon:
+          daysUntilExpiry !== null && daysUntilExpiry <= EXPIRY_WARNING_DAYS,
+        healthy: connection.status === "ok",
+      };
+    })
+    .sort((a, b) => a.connection.label.localeCompare(b.connection.label));
+}
+
+/** The newest successful sync across all connections. */
+export function freshness(states: SyncState[], now: Date): Freshness {
+  const good = states
+    .filter((s) => s.lastError === null && s.lastSyncedAt !== null)
+    .map((s) => Date.parse(s.lastSyncedAt as string))
+    .filter((t) => Number.isFinite(t));
+
+  if (good.length === 0) {
+    return { lastSyncedAt: null, minutesAgo: null, stale: true };
+  }
+
+  const newest = Math.max(...good);
+  const minutesAgo = Math.floor((now.getTime() - newest) / 60_000);
+  return {
+    lastSyncedAt: new Date(newest).toISOString(),
+    minutesAgo,
+    stale: minutesAgo > STALE_AFTER_MINUTES,
+  };
+}
+
+export interface SearchHits {
+  projects: Project[];
+  resources: Resource[];
+  events: StoredEvent[];
+  total: number;
+}
+
+/** Case-insensitive match across project names, resource names, event titles. */
+export function search(
+  query: string,
+  projects: Project[],
+  resources: Resource[],
+  events: StoredEvent[],
+): SearchHits | null {
+  const needle = query.trim().toLowerCase();
+  if (needle.length === 0) return null;
+
+  const hitProjects = projects.filter((p) =>
+    p.name.toLowerCase().includes(needle),
+  );
+  const hitResources = resources.filter((r) =>
+    r.name.toLowerCase().includes(needle),
+  );
+  const hitEvents = events.filter((e) =>
+    e.title.toLowerCase().includes(needle),
+  );
+
+  return {
+    projects: hitProjects,
+    resources: hitResources,
+    events: hitEvents,
+    total: hitProjects.length + hitResources.length + hitEvents.length,
+  };
+}
+
+export type OwnerFilter = "all" | "mine" | "clients";
+
+export function filterProjects(
+  cards: ProjectCard[],
+  filter: OwnerFilter,
+  clientName: string | null,
+): ProjectCard[] {
+  return cards.filter(({ project }) => {
+    if (filter === "mine" && project.kind === "client") return false;
+    if (filter === "clients" && project.kind !== "client") return false;
+    if (clientName !== null && project.clientName !== clientName) return false;
+    return true;
+  });
+}

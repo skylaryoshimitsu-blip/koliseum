@@ -1,0 +1,413 @@
+"use client";
+
+/**
+ * The Home screen.
+ *
+ * Holds the interactive state (search, filters, grouping) and subscribes to
+ * realtime so the page moves when the engine writes. What each section shows
+ * is derived in @koliseum/core, which is where those rules are tested.
+ */
+
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  connectionFlags, filterProjects, freshness, projectCards, search,
+  unassignedByProvider, STALE_AFTER_MINUTES,
+  type OwnerFilter,
+} from "@koliseum/core";
+import { createClient } from "@/lib/supabase/client.ts";
+import { FEED_SIZE, type HomeData } from "@/lib/shapes.ts";
+import {
+  HealthDot, Panel, Placeholder, PROVIDER_LABEL, SeverityDot,
+  clockWords, sinceWords,
+} from "./bits.tsx";
+import { UnassignedTray } from "./unassigned-tray.tsx";
+
+const TIME_ZONE = "Asia/Manila";
+
+export function Home({ data, now, email }: {
+  data: HomeData;
+  now: string;
+  /** Shown by the sign-out control so it is clear which account is in use. */
+  email: string | null;
+}) {
+  const router = useRouter();
+  const at = useMemo(() => new Date(now), [now]);
+  const [query, setQuery] = useState("");
+  const [owner, setOwner] = useState<OwnerFilter>("all");
+  const [client, setClient] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  // The engine writes every five minutes; pick those writes up without a reload.
+  useEffect(() => {
+    const supabase = createClient();
+    const channel = supabase
+      .channel("koliseum-home")
+      .on("postgres_changes", { event: "*", schema: "public", table: "events" },
+        () => router.refresh())
+      .on("postgres_changes", { event: "*", schema: "public", table: "projects" },
+        () => router.refresh())
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [router]);
+
+  const cards = useMemo(
+    () => projectCards(data.projects, data.resources, data.events, at),
+    [data, at],
+  );
+  const visible = useMemo(
+    () => filterProjects(cards, owner, client),
+    [cards, owner, client],
+  );
+  const groups = useMemo(() => unassignedByProvider(data.resources), [data.resources]);
+  const flags = useMemo(() => connectionFlags(data.connections, at), [data.connections, at]);
+  const fresh = useMemo(() => freshness(data.syncStates, at), [data.syncStates, at]);
+  const hits = useMemo(
+    () => search(query, data.projects, data.resources, data.events),
+    [query, data],
+  );
+  // A name the owner has set. Never guessed from the email address, which
+  // reads badly and is not theirs to assume.
+  const displayName = useMemo(() => {
+    const raw = data.settings["owner_name"];
+    const name = typeof raw === "string" ? raw.trim() : "";
+    return name.length > 0 ? name : null;
+  }, [data.settings]);
+
+  const clients = useMemo(
+    () => [...new Set(data.projects.map((p) => p.clientName).filter((c): c is string => !!c))].sort(),
+    [data.projects],
+  );
+
+  const refresh = useCallback(() => {
+    startTransition(() => router.refresh());
+  }, [router]);
+
+  return (
+    <div className="flex min-h-screen flex-col gap-6 px-5 py-6 sm:px-8 sm:py-7">
+      <Header
+        displayName={displayName}
+        at={at}
+        query={query}
+        onQuery={setQuery}
+        fresh={fresh}
+        email={email}
+      />
+
+      {hits ? (
+        <SearchResults hits={hits} at={at} onClear={() => setQuery("")} />
+      ) : (
+        <>
+          {groups.length > 0 ? (
+            <UnassignedTray
+              groups={groups}
+              projects={data.projects}
+              onChanged={refresh}
+              busy={pending}
+            />
+          ) : null}
+
+          <section aria-labelledby="projects-heading">
+            <div className="mb-3 flex flex-wrap items-center gap-3">
+              <h2 id="projects-heading" className="m-0 text-[15px] font-semibold">
+                Projects
+              </h2>
+              <Filters
+                owner={owner} onOwner={setOwner}
+                client={client} onClient={setClient} clients={clients}
+              />
+            </div>
+
+            {visible.length === 0 ? (
+              <p className="m-0 rounded-[12px] border border-dashed border-line px-5 py-6 text-[13px] text-muted">
+                {cards.length === 0
+                  ? "No projects yet. Group something from the tray above to make one."
+                  : "No projects match this filter."}
+              </p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {visible.map((card) => (
+                  <Link
+                    key={card.project.id}
+                    href={`/projects/${card.project.id}`}
+                    className={`flex flex-col gap-1.5 rounded-[12px] border bg-card p-3.5 text-ink ${
+                      card.project.health === "failing"
+                        ? "border-bad-line"
+                        : card.project.health === "warning"
+                          ? "border-warn-line"
+                          : "border-line"
+                    }`}
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">{card.project.name}</span>
+                      <HealthDot health={card.project.health} />
+                    </span>
+                    {card.project.healthReason ? (
+                      <span className="text-[12px] text-muted">{card.project.healthReason}</span>
+                    ) : null}
+                    <span className="text-[12px] text-muted">
+                      {card.lastDeployAt
+                        ? `Deployed ${sinceWords(card.lastDeployAt, at)}`
+                        : "No deploy seen"}
+                      {" · "}
+                      {card.openPullRequests} PR{card.openPullRequests === 1 ? "" : "s"} open
+                      {card.pullRequestCountIsApproximate ? "*" : ""}
+                      {" · "}
+                      {card.resourceCount} resource{card.resourceCount === 1 ? "" : "s"}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <div className="grid gap-5 xl:grid-cols-[2fr_1fr]">
+            <ActivityFeed events={data.events.slice(0, FEED_SIZE)} at={at} />
+            <div className="flex flex-col gap-4">
+              <ConnectionsStrip flags={flags} at={at} />
+              <Placeholder title="Waiting on you" note="Approvals arrive in a later phase." />
+              <Placeholder title="Today" note="Tasks arrive in a later phase." />
+              <Placeholder title="AI spend" note="Spend tracking arrives in a later phase." />
+              <Placeholder title="Automations" note="Automations arrive in a later phase." />
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Header({ displayName, at, query, onQuery, fresh, email }: {
+  displayName: string | null;
+  at: Date;
+  query: string;
+  onQuery: (v: string) => void;
+  fresh: ReturnType<typeof freshness>;
+  email: string | null;
+}) {
+  const date = at.toLocaleDateString("en-GB", {
+    weekday: "long", day: "numeric", month: "long", timeZone: TIME_ZONE,
+  });
+  const hour = Number(at.toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: TIME_ZONE }));
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  return (
+    <header className="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p className="m-0 text-[13px] text-muted">{date}</p>
+        <h1 className="mt-1 mb-0 text-[26px] font-bold tracking-[-0.01em]">
+          {greeting}{displayName ? `, ${displayName}` : ""}
+        </h1>
+        <p className={`mt-1.5 mb-0 text-[12px] ${fresh.stale ? "text-warn" : "text-faint"}`}>
+          {fresh.lastSyncedAt === null
+            ? "No successful sync yet"
+            : `Last sync ${sinceWords(fresh.lastSyncedAt, at)}`}
+          {fresh.stale ? ` · older than ${STALE_AFTER_MINUTES} minutes` : ""}
+        </p>
+      </div>
+      <div className="flex w-full items-center gap-2.5 sm:w-auto">
+        <label htmlFor="q" className="sr-only">
+          Search projects, resources and activity
+        </label>
+        <input
+          id="q"
+          type="search"
+          value={query}
+          onChange={(e) => onQuery(e.target.value)}
+          placeholder="Search projects, resources, activity…"
+          className="w-full rounded-[10px] border border-line-strong bg-card px-3.5 py-2.5 text-[13px] text-ink sm:w-[300px]"
+        />
+        <SignOut email={email} />
+      </div>
+    </header>
+  );
+}
+
+function SignOut({ email }: { email: string | null }) {
+  return (
+    <form action="/auth/sign-out" method="post" className="flex items-center gap-2">
+      {email ? (
+        <span className="hidden text-[12px] text-faint lg:inline" title={email}>
+          {email}
+        </span>
+      ) : null}
+      <button
+        type="submit"
+        className="rounded-[10px] border border-line-strong bg-transparent px-3 py-2.5 text-[13px] text-muted"
+      >
+        Sign out
+      </button>
+    </form>
+  );
+}
+
+function Filters({ owner, onOwner, client, onClient, clients }: {
+  owner: OwnerFilter;
+  onOwner: (v: OwnerFilter) => void;
+  client: string | null;
+  onClient: (v: string | null) => void;
+  clients: string[];
+}) {
+  const options: [OwnerFilter, string][] = [
+    ["all", "All"], ["mine", "Mine"], ["clients", "Clients"],
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div role="group" aria-label="Filter projects" className="flex gap-1 rounded-[10px] border border-line p-1">
+        {options.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={owner === value}
+            onClick={() => { onOwner(value); if (value !== "clients") onClient(null); }}
+            className={`rounded-[7px] px-3 py-1.5 text-[12px] ${
+              owner === value ? "bg-card-raised font-semibold text-ink" : "bg-transparent text-muted"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {clients.length > 0 ? (
+        <>
+          <label htmlFor="client" className="sr-only">Client</label>
+          <select
+            id="client"
+            value={client ?? ""}
+            onChange={(e) => onClient(e.target.value === "" ? null : e.target.value)}
+            className="rounded-[10px] border border-line-strong bg-field px-2.5 py-2 text-[12px] text-ink"
+          >
+            <option value="">All clients</option>
+            {clients.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function ActivityFeed({ events, at }: { events: HomeData["events"]; at: Date }) {
+  return (
+    <Panel title="Live activity" action={<span className="text-[12px] text-faint">newest first</span>}>
+      {events.length === 0 ? (
+        <p className="m-0 text-[13px] text-muted">Nothing recorded yet.</p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col p-0">
+          {events.map((e) => (
+            <li key={e.externalId} className="flex gap-3 border-b border-line py-2.5 last:border-b-0">
+              <span className="w-[52px] flex-none font-mono text-[12px] text-faint">
+                {clockWords(e.occurredAt, TIME_ZONE)}
+              </span>
+              <SeverityDot severity={e.severity} />
+              <span className="min-w-0 text-[13px]">
+                {e.url ? (
+                  <a href={e.url} target="_blank" rel="noreferrer">{e.title}</a>
+                ) : (
+                  e.title
+                )}
+                <span className="ml-2 text-[11px] text-faint">{sinceWords(e.occurredAt, at)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function ConnectionsStrip({ flags, at }: {
+  flags: ReturnType<typeof connectionFlags>;
+  at: Date;
+}) {
+  const anyProblem = flags.some((f) => !f.healthy || f.expiringSoon);
+  return (
+    <Panel title="Connections" tone={anyProblem ? "warn" : "plain"}>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {flags.map((f) => (
+          <li key={f.connection.id} className="flex flex-wrap items-center gap-2 text-[13px]">
+            <span className={f.healthy ? "text-good" : "text-warn"} aria-hidden="true">●</span>
+            <span>{f.connection.label}</span>
+            <span className={`text-[12px] ${f.healthy ? "text-faint" : "text-warn"}`}>
+              {f.connection.status}
+            </span>
+            {f.expiringSoon ? (
+              <span className="rounded-[6px] bg-warn/15 px-1.5 py-0.5 text-[11px] text-warn">
+                {f.daysUntilExpiry !== null && f.daysUntilExpiry < 0
+                  ? "token expired"
+                  : `token expires in ${f.daysUntilExpiry} days`}
+              </span>
+            ) : null}
+            <span className="ml-auto text-[11px] text-faint">
+              {sinceWords(f.connection.lastOkAt, at)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function SearchResults({ hits, at, onClear }: {
+  hits: NonNullable<ReturnType<typeof search>>;
+  at: Date;
+  onClear: () => void;
+}) {
+  return (
+    <Panel
+      title={`${hits.total} match${hits.total === 1 ? "" : "es"}`}
+      action={
+        <button type="button" onClick={onClear} className="bg-transparent text-[12px] text-muted underline-offset-4 hover:underline">
+          Clear
+        </button>
+      }
+    >
+      {hits.total === 0 ? (
+        <p className="m-0 text-[13px] text-muted">Nothing matched.</p>
+      ) : (
+        <div className="flex flex-col gap-4 text-[13px]">
+          {hits.projects.length > 0 ? (
+            <div>
+              <h3 className="m-0 mb-1.5 text-[12px] text-faint uppercase tracking-[0.06em]">Projects</h3>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {hits.projects.map((p) => (
+                  <li key={p.id}>
+                    <Link href={`/projects/${p.id}`}>{p.name}</Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {hits.resources.length > 0 ? (
+            <div>
+              <h3 className="m-0 mb-1.5 text-[12px] text-faint uppercase tracking-[0.06em]">Resources</h3>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {hits.resources.map((r) => (
+                  <li key={r.id} className="flex gap-2">
+                    <span className="text-faint">{PROVIDER_LABEL[r.provider]}</span>
+                    {r.url ? <a href={r.url} target="_blank" rel="noreferrer">{r.name}</a> : <span>{r.name}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {hits.events.length > 0 ? (
+            <div>
+              <h3 className="m-0 mb-1.5 text-[12px] text-faint uppercase tracking-[0.06em]">Activity</h3>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {hits.events.slice(0, 25).map((e) => (
+                  <li key={e.externalId} className="flex gap-2">
+                    <SeverityDot severity={e.severity} />
+                    {e.url ? <a href={e.url} target="_blank" rel="noreferrer">{e.title}</a> : <span>{e.title}</span>}
+                    <span className="text-[11px] text-faint">{sinceWords(e.occurredAt, at)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </Panel>
+  );
+}

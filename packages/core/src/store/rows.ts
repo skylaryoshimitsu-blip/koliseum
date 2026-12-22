@@ -1,0 +1,120 @@
+/**
+ * The database's own row shapes, and the mappers to the domain types.
+ *
+ * Shared so the engine (service role, through PostgREST) and the dashboard
+ * (publishable key, through PostgREST under row level security) agree on what
+ * a row means, instead of each keeping its own copy of the mapping.
+ */
+
+import type {
+  Connection, ConnectionStatus, Event, Health, Project, Provider, Resource,
+  Severity, SyncState,
+} from "../types.ts";
+
+export interface ConnectionRow {
+  id: string;
+  provider: Provider;
+  label: string;
+  owner_kind: Connection["ownerKind"];
+  client_name: string | null;
+  secret_name: string;
+  status: ConnectionStatus;
+  expires_at: string | null;
+  last_ok_at: string | null;
+}
+
+export interface ResourceRow {
+  id: string;
+  connection_id: string;
+  provider: Provider;
+  external_id: string;
+  name: string;
+  url: string | null;
+  project_id: string | null;
+  hidden: boolean;
+  archived: boolean;
+  last_activity_at: string | null;
+}
+
+export interface ProjectRow {
+  id: string;
+  name: string;
+  kind: Project["kind"];
+  client_name: string | null;
+  health: Health;
+  health_reason: string | null;
+  pinned: boolean;
+}
+
+export interface EventRow {
+  id?: string;
+  resource_id?: string | null;
+  project_id?: string | null;
+  source: Event["source"];
+  type: string;
+  severity: Severity;
+  title: string;
+  url: string | null;
+  payload: Record<string, unknown> | null;
+  external_id: string;
+  occurred_at: string;
+}
+
+export interface SyncStateRow {
+  connection_id: string;
+  last_synced_at: string | null;
+  last_error: string | null;
+  cursor: Record<string, unknown> | null;
+}
+
+export const toConnection = (r: ConnectionRow): Connection => ({
+  id: r.id, provider: r.provider, label: r.label, ownerKind: r.owner_kind,
+  clientName: r.client_name, secretName: r.secret_name, status: r.status,
+  expiresAt: r.expires_at, lastOkAt: r.last_ok_at,
+});
+
+export const toResource = (r: ResourceRow): Resource => ({
+  id: r.id, connectionId: r.connection_id, provider: r.provider,
+  externalId: r.external_id, name: r.name, url: r.url,
+  projectId: r.project_id, hidden: r.hidden, archived: r.archived,
+  lastActivityAt: r.last_activity_at,
+});
+
+export const toProject = (r: ProjectRow): Project => ({
+  id: r.id, name: r.name, kind: r.kind, clientName: r.client_name,
+  health: r.health, healthReason: r.health_reason, pinned: r.pinned,
+});
+
+export const toEvent = (r: EventRow): Event => ({
+  source: r.source, type: r.type, severity: r.severity, title: r.title,
+  url: r.url, externalId: r.external_id, occurredAt: r.occurred_at,
+  payload: r.payload ?? {},
+});
+
+export const toSyncState = (r: SyncStateRow): SyncState => ({
+  connectionId: r.connection_id,
+  lastSyncedAt: r.last_synced_at,
+  lastError: r.last_error,
+  cursor: r.cursor ?? {},
+});
+
+
+/**
+ * An event as stored, keeping the identifiers the table holds.
+ *
+ * The adapters produce `Event` without them, because they do not know what a
+ * row will be called. Reading one back, those columns are how an event is
+ * tied to a resource and so to a project.
+ */
+export interface StoredEvent extends Event {
+  id: string | null;
+  resourceId: string | null;
+  projectId: string | null;
+}
+
+export const toStoredEvent = (r: EventRow): StoredEvent => ({
+  ...toEvent(r),
+  id: r.id ?? null,
+  resourceId: r.resource_id ?? null,
+  projectId: r.project_id ?? null,
+});

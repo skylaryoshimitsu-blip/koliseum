@@ -1,0 +1,35 @@
+/**
+ * Shapes and constants shared by the server loaders and the client components.
+ *
+ * Kept apart from `data.ts` on purpose: that module reaches for `next/headers`,
+ * so a client component importing a value from it would drag server-only code
+ * into the browser bundle and fail the build.
+ */
+
+import type { Connection, Project, Resource, StoredEvent, SyncState } from "@koliseum/core";
+
+/** How many events the feed shows. */
+export const FEED_SIZE = 50;
+
+/**
+ * How many recent events to load. The feed shows FEED_SIZE; the rest are what
+ * the project cards count deploys and pull requests from. Phase 1 volume is
+ * small enough for this; a longer history would want a database view.
+ */
+export const EVENT_WINDOW = 500;
+
+export interface HomeData {
+  /** Non-secret configuration, including the owner's display name. */
+  settings: Record<string, unknown>;
+  projects: Project[];
+  resources: Resource[];
+  events: StoredEvent[];
+  connections: Connection[];
+  syncStates: SyncState[];
+}
+
+export interface ProjectDetail {
+  project: Project | null;
+  resources: Resource[];
+  events: StoredEvent[];
+}

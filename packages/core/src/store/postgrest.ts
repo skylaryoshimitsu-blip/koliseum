@@ -13,6 +13,11 @@ import type {
   SyncState, Timestamp,
 } from "../types.ts";
 import type { FetchLike } from "../adapters/impl/http.ts";
+import {
+  toConnection, toEvent, toProject, toResource,
+  type ConnectionRow, type EventRow, type ProjectRow, type ResourceRow,
+  type SyncStateRow,
+} from "./rows.ts";
 
 export interface PostgrestStoreOptions {
   /** Project URL, e.g. https://<ref>.supabase.co */
@@ -223,53 +228,3 @@ export class PostgrestStore implements Store {
     });
   }
 }
-
-interface ConnectionRow {
-  id: string; provider: Connection["provider"]; label: string;
-  owner_kind: Connection["ownerKind"]; client_name: string | null;
-  secret_name: string; status: ConnectionStatus;
-  expires_at: string | null; last_ok_at: string | null;
-}
-interface ResourceRow {
-  id: string; connection_id: string; provider: Resource["provider"];
-  external_id: string; name: string; url: string | null;
-  project_id: string | null; hidden: boolean; archived: boolean;
-  last_activity_at: string | null;
-}
-interface ProjectRow {
-  id: string; name: string; kind: Project["kind"]; client_name: string | null;
-  health: Health; health_reason: string | null; pinned: boolean;
-}
-interface EventRow {
-  source: Event["source"]; type: string; severity: Event["severity"];
-  title: string; url: string | null; payload: Record<string, unknown>;
-  external_id: string; occurred_at: string;
-}
-interface SyncStateRow {
-  connection_id: string; last_synced_at: string | null;
-  last_error: string | null; cursor: Record<string, unknown> | null;
-}
-
-const toConnection = (r: ConnectionRow): Connection => ({
-  id: r.id, provider: r.provider, label: r.label, ownerKind: r.owner_kind,
-  clientName: r.client_name, secretName: r.secret_name, status: r.status,
-  expiresAt: r.expires_at, lastOkAt: r.last_ok_at,
-});
-
-const toResource = (r: ResourceRow): Resource => ({
-  id: r.id, connectionId: r.connection_id, provider: r.provider,
-  externalId: r.external_id, name: r.name, url: r.url,
-  projectId: r.project_id, hidden: r.hidden, archived: r.archived,
-  lastActivityAt: r.last_activity_at,
-});
-
-const toProject = (r: ProjectRow): Project => ({
-  id: r.id, name: r.name, kind: r.kind, clientName: r.client_name,
-  health: r.health, healthReason: r.health_reason, pinned: r.pinned,
-});
-
-const toEvent = (r: EventRow): Event => ({
-  source: r.source, type: r.type, severity: r.severity, title: r.title,
-  url: r.url, externalId: r.external_id, occurredAt: r.occurred_at,
-  payload: r.payload ?? {},
-});
