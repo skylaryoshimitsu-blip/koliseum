@@ -13,6 +13,7 @@ import {
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import { EVENT_WINDOW, FEED_SIZE, type HomeData, type ProjectDetail } from "./shapes.ts";
+import type { Connection, Project, SyncState } from "@koliseum/core";
 
 export { FEED_SIZE } from "./shapes.ts";
 export type { HomeData, ProjectDetail } from "./shapes.ts";
@@ -74,5 +75,26 @@ export async function loadProject(projectId: string): Promise<ProjectDetail> {
     project: projectRow ? toProject(projectRow as ProjectRow) : null,
     resources,
     events: (eventRows ?? []).map((r) => toStoredEvent(r as EventRow)),
+  };
+}
+
+export interface ShellData {
+  projects: Project[];
+  connections: Connection[];
+  syncStates: SyncState[];
+}
+
+/** The small slice the navigation rail needs, for pages that don't load Home. */
+export async function loadShell(): Promise<ShellData> {
+  const supabase = await createClient();
+  const [projects, connections, syncStates] = await Promise.all([
+    supabase.from("projects").select("*"),
+    supabase.from("connections").select("*"),
+    supabase.from("sync_state").select("*"),
+  ]);
+  return {
+    projects: (projects.data ?? []).map((r) => toProject(r as ProjectRow)),
+    connections: (connections.data ?? []).map((r) => toConnection(r as ConnectionRow)),
+    syncStates: (syncStates.data ?? []).map((r) => toSyncState(r as SyncStateRow)),
   };
 }

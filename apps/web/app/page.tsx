@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { readSession } from "@/lib/supabase/server.ts";
 import { loadHome } from "@/lib/data.ts";
+import { shellProjects, engineStatus } from "@/lib/shell-props.ts";
+import { Shell } from "@/components/shell.tsx";
 import { Home } from "@/components/home.tsx";
 
 export default async function HomePage() {
@@ -9,8 +11,14 @@ export default async function HomePage() {
   if (session.needsEnrolment || session.needsSecondFactor) redirect("/mfa");
 
   const data = await loadHome();
+  const now = new Date();
 
   return (
-    <Home data={data} now={new Date().toISOString()} email={session.email} />
+    <Shell
+      projects={shellProjects(data.projects)}
+      engine={engineStatus(data.connections, data.syncStates, now)}
+    >
+      <Home data={data} now={now.toISOString()} email={session.email} />
+    </Shell>
   );
 }
