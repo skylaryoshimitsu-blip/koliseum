@@ -1,0 +1,254 @@
+import { describe, expect, it } from "vitest";
+import {
+  connectionFlags, filterProjects, freshness, projectCards, search,
+  unassignedByProvider, EXPIRY_WARNING_DAYS, STALE_AFTER_MINUTES,
+} from "../home.ts";
+import type { StoredEvent } from "../../store/rows.ts";
+import type { Connection, Project, Resource, SyncState } from "../../types.ts";
+
+const NOW = new Date("2026-12-22T16:00:00Z");
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+const resource = (o: Partial<Resource> = {}): Resource => ({
+  id: "r1", connectionId: "c1", provider: "github", externalId: "1",
+  name: "owner/repo", url: null, projectId: null, hidden: false,
+  archived: false, lastActivityAt: null, ...o,
+});
+
+const project = (o: Partial<Project> = {}): Project => ({
+  id: "p1", name: "Board", kind: "zenyra", clientName: null,
+  health: "healthy", healthReason: null, pinned: false, ...o,
+});
+
+const event = (o: Partial<StoredEvent> = {}): StoredEvent => ({
+  id: "e1", resourceId: null, projectId: null, source: "github",
+  type: "commit.head", severity: "info", title: "t", url: null,
+  externalId: "x", occurredAt: NOW.toISOString(), payload: {}, ...o,
+});
+
+const connection = (o: Partial<Connection> = {}): Connection => ({
+  id: "c1", provider: "github", label: "Golden GitHub", ownerKind: "own",
+  clientName: null, secretName: "S", status: "ok", expiresAt: null,
+  lastOkAt: null, ...o,
+});
+
+describe("unassignedByProvider", () => {
+  it("groups ungrouped resources and drops hidden and archived ones", () => {
+    const groups = unassignedByProvider([
+      resource({ id: "a", provider: "github", name: "b/repo" }),
+      resource({ id: "b", provider: "github", name: "a/repo" }),
+      resource({ id: "c", provider: "vercel", name: "site" }),
+      resource({ id: "d", provider: "vercel", name: "hidden", hidden: true }),
+      resource({ id: "e", provider: "supabase", name: "gone", archived: true }),
+      resource({ id: "f", provider: "github", name: "taken", projectId: "p1" }),
+    ]);
+
+    expect(groups.map((g) => g.provider)).toEqual(["github", "vercel"]);
+    expect(groups[0]!.resources.map((r) => r.name)).toEqual(["a/repo", "b/repo"]);
+    expect(groups[1]!.resources).toHaveLength(1);
+  });
+
+  it("returns nothing when every resource is grouped", () => {
+    expect(unassignedByProvider([resource({ projectId: "p1" })])).toEqual([]);
+  });
+});
+
+describe("projectCards", () => {
+  it("links events to a project through the resource, not the payload", () => {
+    // The events already in the database were stored before anything was
+    // grouped, so their own project_id is null. Only resource_id ties them.
+    const cards = projectCards(
+      [project()],
+      [resource({ id: "r1", projectId: "p1" })],
+      [
+        event({ resourceId: "r1", projectId: null, type: "deployment.ready",
+                occurredAt: "2026-12-22T15:00:00Z" }),
+        event({ resourceId: "other", type: "deployment.ready",
+                occurredAt: "2026-12-22T15:30:00Z" }),
+      ],
+      NOW,
+    );
+    expect(cards[0]!.lastDeployAt).toBe("2026-12-22T15:00:00Z");
+  });
+
+  it("takes the newest deploy", () => {
+    const cards = projectCards(
+      [project()],
+      [resource({ id: "r1", projectId: "p1" })],
+      [
+        event({ resourceId: "r1", type: "deployment.ready", occurredAt: "2026-12-22T10:00:00Z" }),
+        event({ resourceId: "r1", type: "deployment.error", occurredAt: "2026-12-22T14:00:00Z" }),
+      ],
+      NOW,
+    );
+    expect(cards[0]!.lastDeployAt).toBe("2026-12-22T14:00:00Z");
+  });
+
+  it("counts each pull request once however many times it was seen", () => {
+    const pr = (at: string, n: number) =>
+      event({
+        resourceId: "r1", type: "pull_request.open", occurredAt: at,
+        payload: { repo: "owner/repo", number: n },
+      });
+    const cards = projectCards(
+      [project()],
+      [resource({ id: "r1", projectId: "p1" })],
+      [
+        pr("2026-12-22T15:00:00Z", 7),
+        pr("2026-12-22T15:05:00Z", 7),   // same PR, seen again
+        pr("2026-12-22T15:05:00Z", 9),
+      ],
+      NOW,
+    );
+    expect(cards[0]!.openPullRequests).toBe(2);
+    expect(cards[0]!.pullRequestCountIsApproximate).toBe(false);
+  });
+
+  it("ignores pull requests last seen outside the window, and says it may lag", () => {
+    const cards = projectCards(
+      [project()],
+      [resource({ id: "r1", projectId: "p1" })],
+      [
+        event({ resourceId: "r1", type: "pull_request.open",
+                occurredAt: new Date(NOW.getTime() - 40 * HOUR).toISOString(),
+                payload: { repo: "owner/repo", number: 3 } }),
+      ],
+      NOW,
+    );
+    expect(cards[0]!.openPullRequests).toBe(0);
+    expect(cards[0]!.pullRequestCountIsApproximate).toBe(true);
+  });
+
+  it("puts pinned projects first, then sorts by name", () => {
+    const cards = projectCards(
+      [
+        project({ id: "a", name: "Zebra" }),
+        project({ id: "b", name: "Apple" }),
+        project({ id: "c", name: "Mango", pinned: true }),
+      ],
+      [], [], NOW,
+    );
+    expect(cards.map((c) => c.project.name)).toEqual(["Mango", "Apple", "Zebra"]);
+  });
+
+  it("is happy with a project that has nothing in it", () => {
+    const cards = projectCards([project()], [], [], NOW);
+    expect(cards[0]).toMatchObject({
+      resourceCount: 0, lastDeployAt: null, openPullRequests: 0,
+    });
+  });
+});
+
+describe("freshness", () => {
+  it("uses the newest successful sync", () => {
+    const states: SyncState[] = [
+      { connectionId: "a", lastSyncedAt: new Date(NOW.getTime() - 20 * MIN).toISOString(), lastError: null, cursor: {} },
+      { connectionId: "b", lastSyncedAt: new Date(NOW.getTime() - 3 * MIN).toISOString(), lastError: null, cursor: {} },
+    ];
+    const f = freshness(states, NOW);
+    expect(f.minutesAgo).toBe(3);
+    expect(f.stale).toBe(false);
+  });
+
+  it("ignores a sync that recorded an error", () => {
+    const states: SyncState[] = [
+      { connectionId: "a", lastSyncedAt: new Date(NOW.getTime() - 2 * MIN).toISOString(), lastError: "boom", cursor: {} },
+      { connectionId: "b", lastSyncedAt: new Date(NOW.getTime() - 30 * MIN).toISOString(), lastError: null, cursor: {} },
+    ];
+    expect(freshness(states, NOW).minutesAgo).toBe(30);
+  });
+
+  it(`is stale past ${STALE_AFTER_MINUTES} minutes`, () => {
+    const at = new Date(NOW.getTime() - (STALE_AFTER_MINUTES + 1) * MIN).toISOString();
+    expect(freshness([{ connectionId: "a", lastSyncedAt: at, lastError: null, cursor: {} }], NOW).stale).toBe(true);
+  });
+
+  it("is stale when nothing has ever synced", () => {
+    expect(freshness([], NOW)).toMatchObject({ lastSyncedAt: null, stale: true });
+  });
+});
+
+describe("connectionFlags", () => {
+  it(`flags a token within ${EXPIRY_WARNING_DAYS} days`, () => {
+    const soon = new Date(NOW.getTime() + 10 * DAY).toISOString();
+    const far = new Date(NOW.getTime() + 60 * DAY).toISOString();
+    const flags = connectionFlags(
+      [
+        connection({ id: "1", label: "A", expiresAt: soon }),
+        connection({ id: "2", label: "B", expiresAt: far }),
+        connection({ id: "3", label: "C", expiresAt: null }),
+      ],
+      NOW,
+    );
+    expect(flags.map((f) => f.expiringSoon)).toEqual([true, false, false]);
+    expect(flags[0]!.daysUntilExpiry).toBe(10);
+    expect(flags[2]!.daysUntilExpiry).toBeNull();
+  });
+
+  it("flags one that has already expired", () => {
+    const past = new Date(NOW.getTime() - 2 * DAY).toISOString();
+    const [flag] = connectionFlags([connection({ expiresAt: past })], NOW);
+    expect(flag!.expiringSoon).toBe(true);
+    expect(flag!.daysUntilExpiry).toBeLessThan(0);
+  });
+
+  it("reports a failing connection as unhealthy", () => {
+    const [flag] = connectionFlags([connection({ status: "failing" })], NOW);
+    expect(flag!.healthy).toBe(false);
+  });
+});
+
+describe("search", () => {
+  const projects = [project({ name: "Zenyra Board" })];
+  const resources = [resource({ name: "skylar/koliseum" })];
+  const events = [event({ title: "Deploy failed on board" })];
+
+  it("returns null for an empty query so the page shows its normal view", () => {
+    expect(search("   ", projects, resources, events)).toBeNull();
+  });
+
+  it("matches across all three, case-insensitively", () => {
+    const hits = search("board", projects, resources, events)!;
+    expect(hits.projects).toHaveLength(1);
+    expect(hits.events).toHaveLength(1);
+    expect(hits.resources).toHaveLength(0);
+    expect(hits.total).toBe(2);
+  });
+
+  it("matches a resource name", () => {
+    expect(search("KOLISEUM", projects, resources, events)!.resources).toHaveLength(1);
+  });
+});
+
+describe("filterProjects", () => {
+  const cards = projectCards(
+    [
+      project({ id: "a", name: "Mine", kind: "zenyra" }),
+      project({ id: "b", name: "Personal", kind: "personal" }),
+      project({ id: "c", name: "Acme", kind: "client", clientName: "Acme" }),
+      project({ id: "d", name: "Globex", kind: "client", clientName: "Globex" }),
+    ],
+    [], [], NOW,
+  );
+
+  it("all keeps everything", () => {
+    expect(filterProjects(cards, "all", null)).toHaveLength(4);
+  });
+
+  it("mine excludes client projects", () => {
+    expect(filterProjects(cards, "mine", null).map((c) => c.project.name))
+      .toEqual(["Mine", "Personal"]);
+  });
+
+  it("clients keeps only client projects", () => {
+    expect(filterProjects(cards, "clients", null).map((c) => c.project.name))
+      .toEqual(["Acme", "Globex"]);
+  });
+
+  it("narrows to one client", () => {
+    expect(filterProjects(cards, "clients", "Acme").map((c) => c.project.name))
+      .toEqual(["Acme"]);
+  });
+});
