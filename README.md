@@ -52,6 +52,69 @@ serverless runtimes.
 **Secrets are referred to by name.** `connections.secret_name` holds the name of
 a secret, never its value, and `listEnvVarNames` returns names only.
 
+## Adapters
+
+Each adapter reads one provider. **Read endpoints only** — there is exactly one
+HTTP method in the whole adapter layer (`method: "GET"` in `impl/http.ts`), so
+no adapter can write to a provider by accident.
+
+`fetch` and `sleep` are injected, so every path is driven from fixtures in the
+tests without touching the network or really waiting out a rate limit.
+
+### Every endpoint called
+
+| Adapter | Method | Path |
+| --- | --- | --- |
+| GitHub | GET | `/user` |
+| GitHub | GET | `/user/repos?per_page=100&page=N&affiliation=owner,collaborator,organization_member&sort=pushed` |
+| GitHub | GET | `/repos/{repo}/pulls?state=open&per_page=100` |
+| GitHub | GET | `/repos/{repo}/commits/HEAD` |
+| GitHub | GET | `/repos/{repo}/actions/runs?head_sha={sha}&per_page=10` |
+| GitHub | GET | `/repos/{repo}/commits/{sha}/status` |
+| Vercel | GET | `/v2/user` |
+| Vercel | GET | `/v10/projects?limit=100[&from=N][&teamId=…]` |
+| Vercel | GET | `/v7/deployments?projectId={id}&limit=N[&target=…][&teamId=…]` |
+| Vercel | GET | `/v9/projects/{id}/env` (variable **names** only) |
+| Supabase | GET | `/v1/projects` |
+| Supabase | GET | `/v1/projects/{ref}/advisors/security` |
+| Supabase | GET | `/v1/projects/{ref}/advisors/performance` |
+
+Hosts: `api.github.com`, `api.vercel.com`, `api.supabase.com`.
+
+**The GitHub Checks API is never called.** Fine-grained tokens cannot use it, so
+CI status comes from Actions workflow runs plus commit statuses. A test asserts
+no request reaches `/check-runs` or `/check-suites`.
+
+### Two things the providers' specs corrected
+
+Supabase advisors are **path segments** (`/advisors/security`,
+`/advisors/performance`), not a `lint_type` query parameter. Vercel's deployment
+**list** already carries `errorCode` and `errorMessage`, so a failed build needs
+no second request for its reason.
+
+### Interface change: `pullEvents` → `collectEvents`
+
+The Task 1 interfaces declared `pullEvents(cursor)`, an account-level call
+returning every new event at once. The three provider interfaces now declare
+`collectEvents(resource)` instead, which returns the events for **one** resource.
+
+An account-level call cannot express the rule in the sync loop: a resource with
+no activity for `settings.quiet_after_days` is detailed once a day, while the
+rest are detailed every run. Deciding that per resource is the job's business,
+and the job can only act on it if it chooses which resources to spend requests
+on. Nothing had implemented `pullEvents`, so nothing broke.
+
+## Working rules
+
+- **Never force-push.** Not `--force`, not `--force-with-lease`, in any spelling.
+- **Never clone with `--depth`.** A shallow clone hides ancestry, so an ordinary
+  fast-forward can look like a conflict. If a clone is already shallow, run
+  `git fetch --unshallow origin main` before pushing.
+- **If a push looks like a conflict, stop and report it.** Do not resolve it by
+  force-pushing or rewriting history.
+- **No commits on `main`.** Enforced by `.githooks/pre-commit`, which the root
+  `prepare` script installs via `core.hooksPath` on `pnpm install`.
+
 ## Database
 
 The schema lives in `supabase/migrations/` and is applied to the hosted project
