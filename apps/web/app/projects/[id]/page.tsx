@@ -4,10 +4,11 @@ import { readSession } from "@/lib/supabase/server.ts";
 import { loadProject, loadShell } from "@/lib/data.ts";
 import { shellProjects, engineStatus } from "@/lib/shell-props.ts";
 import { Shell } from "@/components/shell.tsx";
-import { FEED_SIZE } from "@/lib/shapes.ts";
+import { FEED_SIZE, RUNS_LIMIT } from "@/lib/shapes.ts";
 import {
-  HealthDot, Panel, PROVIDER_LABEL, SeverityDot, clockWords, sinceWords,
+  HealthDot, Panel, PROVIDER_LABEL, RunList, SeverityDot, clockWords, sinceWords,
 } from "@/components/bits.tsx";
+import type { RunView } from "@koliseum/core";
 
 const TIME_ZONE = "Asia/Manila";
 
@@ -18,10 +19,13 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[id]"
 
   const { id } = await params;
   const [detail, shell] = await Promise.all([loadProject(id), loadShell()]);
-  const { project, resources, events } = detail;
+  const { project, resources, events, runs } = detail;
   if (!project) notFound();
 
   const now = new Date();
+  // The runs already belong to this project (loadProject matched them by repo),
+  // so the project label is left off in the list.
+  const runViews: RunView[] = runs.map((run) => ({ run, project }));
 
   return (
     <Shell
@@ -93,6 +97,10 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[id]"
           )}
         </Panel>
       </div>
+
+      <Panel title={`Agent runs · last ${RUNS_LIMIT}`}>
+        <RunList runs={runViews} now={now} showProject={false} />
+      </Panel>
     </div>
     </Shell>
   );

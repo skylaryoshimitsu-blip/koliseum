@@ -7,12 +7,12 @@
  */
 
 import {
-  toConnection, toProject, toResource, toStoredEvent, toSyncState,
+  toConnection, toProject, toResource, toRun, toStoredEvent, toSyncState,
   type ConnectionRow, type ProjectRow, type ResourceRow, type EventRow,
-  type SyncStateRow,
+  type RunRow, type SyncStateRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
-import { EVENT_WINDOW, FEED_SIZE, type HomeData, type ProjectDetail } from "./shapes.ts";
+import { EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT, type HomeData, type ProjectDetail } from "./shapes.ts";
 import type { Connection, Project, SyncState } from "@koliseum/core";
 
 export { FEED_SIZE } from "./shapes.ts";
@@ -22,7 +22,7 @@ export type { HomeData, ProjectDetail } from "./shapes.ts";
 export async function loadHome(): Promise<HomeData> {
   const supabase = await createClient();
 
-  const [projects, resources, events, connections, syncStates, settings] =
+  const [projects, resources, events, connections, syncStates, settings, runs] =
     await Promise.all([
       supabase.from("projects").select("*"),
       supabase.from("resources").select("*").eq("archived", false),
@@ -34,6 +34,11 @@ export async function loadHome(): Promise<HomeData> {
       supabase.from("connections").select("*"),
       supabase.from("sync_state").select("*"),
       supabase.from("settings").select("key,value"),
+      supabase
+        .from("runs")
+        .select("*")
+        .order("started_at", { ascending: false })
+        .limit(RUNS_LIMIT),
     ]);
 
   const settingsMap: Record<string, unknown> = {};
@@ -48,6 +53,7 @@ export async function loadHome(): Promise<HomeData> {
     events: (events.data ?? []).map((r) => toStoredEvent(r as EventRow)),
     connections: (connections.data ?? []).map((r) => toConnection(r as ConnectionRow)),
     syncStates: (syncStates.data ?? []).map((r) => toSyncState(r as SyncStateRow)),
+    runs: (runs.data ?? []).map((r) => toRun(r as RunRow)),
   };
 }
 
@@ -71,10 +77,22 @@ export async function loadProject(projectId: string): Promise<ProjectDetail> {
         .order("occurred_at", { ascending: false }).limit(FEED_SIZE)
     : { data: [] as EventRow[] };
 
+  // Runs reach a project the same way they do on Home: by repo. A GitHub
+  // resource's name is "owner/repo", which is what a run records.
+  const repoNames = resources
+    .filter((r) => r.provider === "github")
+    .map((r) => r.name);
+  const { data: runRows } = repoNames.length
+    ? await supabase
+        .from("runs").select("*").in("repo", repoNames)
+        .order("started_at", { ascending: false }).limit(RUNS_LIMIT)
+    : { data: [] as RunRow[] };
+
   return {
     project: projectRow ? toProject(projectRow as ProjectRow) : null,
     resources,
     events: (eventRows ?? []).map((r) => toStoredEvent(r as EventRow)),
+    runs: (runRows ?? []).map((r) => toRun(r as RunRow)),
   };
 }
 

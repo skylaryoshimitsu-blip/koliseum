@@ -92,6 +92,36 @@ export interface Project {
   pinned: boolean;
 }
 
+/** How a run ended, or that it is still going. */
+export type RunStatus = "running" | "succeeded" | "failed" | "cancelled";
+
+/**
+ * A row of `public.runs`: one agent-kit session (later, an automation run).
+ *
+ * `projectId` is left null on purpose. A run is tied to a project at read time
+ * by matching its `repo` to a resource, so grouping a repo later files its past
+ * runs with no backfill. See `runsForProject` and `recentRuns` in the view.
+ */
+export interface Run {
+  id: string;
+  taskId: string | null;
+  projectId: string | null;
+  kind: "agent_session" | "automation";
+  status: RunStatus;
+  source: string;
+  claudeSessionId: string;
+  repo: string | null;
+  branch: string | null;
+  headSha: string | null;
+  commits: number;
+  pushes: number;
+  pullRequests: { url?: string; number?: number; title?: string }[];
+  summary: string | null;
+  costUsd: number | null;
+  startedAt: Timestamp;
+  finishedAt: Timestamp | null;
+}
+
 /** A row of `public.sync_state`. */
 export interface SyncState {
   connectionId: string;

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  connectionFlags, filterProjects, freshness, projectCards, search,
+  connectionFlags, filterProjects, freshness, projectCards, projectForRun,
+  recentRuns, runsForProject, search,
   unassignedByProvider, EXPIRY_WARNING_DAYS, STALE_AFTER_MINUTES,
 } from "../home.ts";
 import type { StoredEvent } from "../../store/rows.ts";
-import type { Connection, Project, Resource, SyncState } from "../../types.ts";
+import type { Connection, Project, Resource, Run, SyncState } from "../../types.ts";
 
 const NOW = new Date("2026-12-22T16:00:00Z");
 const MIN = 60_000;
@@ -32,6 +33,14 @@ const connection = (o: Partial<Connection> = {}): Connection => ({
   id: "c1", provider: "github", label: "Golden GitHub", ownerKind: "own",
   clientName: null, secretName: "S", status: "ok", expiresAt: null,
   lastOkAt: null, ...o,
+});
+
+const run = (o: Partial<Run> = {}): Run => ({
+  id: "run1", taskId: null, projectId: null, kind: "agent_session",
+  status: "succeeded", source: "agent-kit", claudeSessionId: "s1",
+  repo: "owner/repo", branch: "main", headSha: null, commits: 0, pushes: 0,
+  pullRequests: [], summary: null, costUsd: null,
+  startedAt: NOW.toISOString(), finishedAt: null, ...o,
 });
 
 describe("unassignedByProvider", () => {
@@ -250,5 +259,76 @@ describe("filterProjects", () => {
   it("narrows to one client", () => {
     expect(filterProjects(cards, "clients", "Acme").map((c) => c.project.name))
       .toEqual(["Acme"]);
+  });
+});
+
+describe("projectForRun (read-time linking)", () => {
+  const index = (ps: Project[]) => new Map(ps.map((p) => [p.id, p]));
+
+  it("links a run to the project its repo is grouped into", () => {
+    const p = project({ id: "p1", name: "Koliseum" });
+    const r = resource({ name: "owner/repo", projectId: "p1" });
+    expect(projectForRun(run({ repo: "owner/repo" }), [r], index([p]))?.id).toBe("p1");
+  });
+
+  it("leaves a run unfiled when its repo matches no grouped resource", () => {
+    // The resource exists but hasn't been grouped yet: still unfiled.
+    const ungrouped = resource({ name: "owner/repo", projectId: null });
+    expect(projectForRun(run({ repo: "owner/repo" }), [ungrouped], index([]))).toBeNull();
+    // No such resource at all: also unfiled.
+    expect(projectForRun(run({ repo: "who/what" }), [], index([]))).toBeNull();
+  });
+
+  it("files a run the moment its repo is grouped, with no change to the run", () => {
+    const p = project({ id: "p1" });
+    const theRun = run({ repo: "owner/repo" });
+    // Before grouping: unfiled.
+    expect(projectForRun(theRun, [resource({ name: "owner/repo", projectId: null })], index([p]))).toBeNull();
+    // After grouping the very same resource: the same run now files.
+    expect(projectForRun(theRun, [resource({ name: "owner/repo", projectId: "p1" })], index([p]))?.id).toBe("p1");
+  });
+
+  it("treats a run with no repo as unfiled", () => {
+    expect(projectForRun(run({ repo: null }), [resource({ projectId: "p1" })], index([project()]))).toBeNull();
+  });
+});
+
+describe("recentRuns", () => {
+  it("returns newest first, capped at the limit, each with its project", () => {
+    const p = project({ id: "p1", name: "Koliseum" });
+    const resources = [resource({ name: "owner/repo", projectId: "p1" })];
+    const runs = [
+      run({ id: "old", repo: "owner/repo", startedAt: "2026-12-22T10:00:00Z" }),
+      run({ id: "new", repo: "owner/repo", startedAt: "2026-12-22T15:00:00Z" }),
+      run({ id: "mid", repo: "unfiled/repo", startedAt: "2026-12-22T12:00:00Z" }),
+    ];
+    const views = recentRuns(runs, resources, [p], 2);
+    expect(views.map((v) => v.run.id)).toEqual(["new", "mid"]);
+    expect(views[0]!.project?.id).toBe("p1");
+    expect(views[1]!.project).toBeNull();
+  });
+
+  it("keeps unfiled runs rather than dropping them", () => {
+    const views = recentRuns([run({ repo: "who/what" })], [], [], 10);
+    expect(views).toHaveLength(1);
+    expect(views[0]!.project).toBeNull();
+  });
+});
+
+describe("runsForProject", () => {
+  it("returns only the runs whose repo is grouped into that project, newest first", () => {
+    const p1 = project({ id: "p1" });
+    const p2 = project({ id: "p2" });
+    const resources = [
+      resource({ id: "ra", name: "owner/a", projectId: "p1" }),
+      resource({ id: "rb", name: "owner/b", projectId: "p2" }),
+    ];
+    const runs = [
+      run({ id: "a1", repo: "owner/a", startedAt: "2026-12-22T10:00:00Z" }),
+      run({ id: "a2", repo: "owner/a", startedAt: "2026-12-22T14:00:00Z" }),
+      run({ id: "b1", repo: "owner/b", startedAt: "2026-12-22T11:00:00Z" }),
+      run({ id: "u1", repo: "owner/ungrouped", startedAt: "2026-12-22T13:00:00Z" }),
+    ];
+    expect(runsForProject("p1", runs, resources, [p1, p2]).map((r) => r.id)).toEqual(["a2", "a1"]);
   });
 });

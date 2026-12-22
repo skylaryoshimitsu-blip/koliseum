@@ -8,7 +8,7 @@
 
 import type {
   Connection, ConnectionStatus, Event, Health, Project, Provider, Resource,
-  Severity, SyncState,
+  Run, RunStatus, Severity, SyncState,
 } from "../types.ts";
 
 export interface ConnectionRow {
@@ -67,6 +67,26 @@ export interface SyncStateRow {
   cursor: Record<string, unknown> | null;
 }
 
+export interface RunRow {
+  id: string;
+  task_id: string | null;
+  project_id: string | null;
+  kind: Run["kind"];
+  status: RunStatus;
+  source: string;
+  claude_session_id: string;
+  repo: string | null;
+  branch: string | null;
+  head_sha: string | null;
+  commits: number;
+  pushes: number;
+  prs: Run["pullRequests"] | null;
+  summary: string | null;
+  cost_usd: number | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
 export const toConnection = (r: ConnectionRow): Connection => ({
   id: r.id, provider: r.provider, label: r.label, ownerKind: r.owner_kind,
   clientName: r.client_name, secretName: r.secret_name, status: r.status,
@@ -96,6 +116,26 @@ export const toSyncState = (r: SyncStateRow): SyncState => ({
   lastSyncedAt: r.last_synced_at,
   lastError: r.last_error,
   cursor: r.cursor ?? {},
+});
+
+export const toRun = (r: RunRow): Run => ({
+  id: r.id,
+  taskId: r.task_id,
+  projectId: r.project_id,
+  kind: r.kind,
+  status: r.status,
+  source: r.source,
+  claudeSessionId: r.claude_session_id,
+  repo: r.repo,
+  branch: r.branch,
+  headSha: r.head_sha,
+  commits: r.commits,
+  pushes: r.pushes,
+  pullRequests: r.prs ?? [],
+  summary: r.summary,
+  costUsd: r.cost_usd,
+  startedAt: r.started_at,
+  finishedAt: r.finished_at,
 });
 
 
