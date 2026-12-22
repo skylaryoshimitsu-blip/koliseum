@@ -14,8 +14,10 @@
  * both routes agree and the agent learns it through gate_status.
  *
  * verify_jwt is off: Discord calls this directly and the Ed25519 signature is
- * the authentication. Deployed secret: DISCORD_PUBLIC_KEY (the app's public
- * key). SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by the platform.
+ * the authentication. The app's public key is public (Discord publishes it), so
+ * it is held in public.settings as discord_public_key; an env var
+ * DISCORD_PUBLIC_KEY overrides it if set. SUPABASE_URL and
+ * SUPABASE_SERVICE_ROLE_KEY are provided by the platform.
  */
 
 import nacl from "https://esm.sh/tweetnacl@1.0.3";
@@ -54,11 +56,15 @@ function restHeaders(serviceKey: string, prefer?: string): HeadersInit {
   return h;
 }
 
-/** The owner's Discord user id, or null if it hasn't been set yet. */
-async function ownerDiscordId(url: string, serviceKey: string): Promise<string | null> {
+/** Read one public.settings value as text, or null if it isn't set. */
+async function settingValue(
+  url: string,
+  serviceKey: string,
+  key: string,
+): Promise<string | null> {
   try {
     const r = await fetch(
-      `${url}/rest/v1/settings?key=eq.owner_discord_id&select=value`,
+      `${url}/rest/v1/settings?key=eq.${encodeURIComponent(key)}&select=value`,
       { headers: restHeaders(serviceKey) },
     );
     if (!r.ok) return null;
@@ -98,9 +104,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json(405, { error: "POST only" });
   }
 
-  const publicKey = Deno.env.get("DISCORD_PUBLIC_KEY");
+  const url = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !serviceKey) {
+    return json(500, { error: "SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing" });
+  }
+
+  // The app's Ed25519 public key. It is public (Discord publishes it), so it
+  // lives in public.settings; an env var DISCORD_PUBLIC_KEY overrides it if set.
+  const publicKey = Deno.env.get("DISCORD_PUBLIC_KEY") ??
+    await settingValue(url, serviceKey, "discord_public_key");
   if (!publicKey) {
-    return json(500, { error: "DISCORD_PUBLIC_KEY missing" });
+    return json(500, { error: "Discord public key not configured" });
   }
 
   const signature = req.headers.get("x-signature-ed25519");
@@ -137,12 +152,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   if (interaction.type === TYPE_MESSAGE_COMPONENT) {
-    const url = Deno.env.get("SUPABASE_URL");
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (!url || !serviceKey) {
-      return json(500, { error: "SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing" });
-    }
-
     const ephemeral = (content: string) =>
       json(200, { type: RESP_MESSAGE, data: { flags: FLAG_EPHEMERAL, content } });
 
@@ -163,7 +172,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     const tapperId = interaction.member?.user?.id ?? interaction.user?.id ?? null;
-    const owner = await ownerDiscordId(url, serviceKey);
+    const owner = await settingValue(url, serviceKey, "owner_discord_id");
     if (!owner) {
       return ephemeral("Discord approvals aren't configured yet (owner_discord_id is unset).");
     }

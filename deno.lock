@@ -1,0 +1,6 @@
+{
+  "version": "4",
+  "remote": {
+    "https://esm.sh/tweetnacl@1.0.3": "278caeeeb136b538b5839595306abfe0ed8e0263a990a446fd30d89aaef9a8c5"
+  }
+}
