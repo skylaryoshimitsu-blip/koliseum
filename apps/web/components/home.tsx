@@ -17,7 +17,8 @@ import {
   type OwnerFilter, type RunView,
 } from "@koliseum/core";
 import { createClient } from "@/lib/supabase/client.ts";
-import { FEED_SIZE, RUNS_LIMIT, type HomeData } from "@/lib/shapes.ts";
+import { FEED_SIZE, RUNS_LIMIT, type ApprovalView, type HomeData } from "@/lib/shapes.ts";
+import { decideApproval } from "@/app/actions.ts";
 import {
   HealthDot, Panel, Placeholder, PROVIDER_LABEL, RunList, SeverityDot,
   clockWords, sinceWords,
@@ -49,6 +50,8 @@ export function Home({ data, now, email }: {
       .on("postgres_changes", { event: "*", schema: "public", table: "projects" },
         () => router.refresh())
       .on("postgres_changes", { event: "*", schema: "public", table: "runs" },
+        () => router.refresh())
+      .on("postgres_changes", { event: "*", schema: "public", table: "approvals" },
         () => router.refresh())
       .subscribe();
     return () => {
@@ -174,8 +177,8 @@ export function Home({ data, now, email }: {
             <ActivityFeed events={data.events.slice(0, FEED_SIZE)} at={at} />
             <div className="flex flex-col gap-4">
               <ConnectionsStrip flags={flags} at={at} />
+              <WaitingOnYou approvals={data.approvals} at={at} />
               <AgentRuns runs={runs} at={at} />
-              <Placeholder title="Waiting on you" note="Approvals arrive in a later phase." />
               <Placeholder title="Today" note="Tasks arrive in a later phase." />
               <Placeholder title="AI spend" note="Spend tracking arrives in a later phase." />
               <Placeholder title="Automations" note="Automations arrive in a later phase." />
@@ -292,6 +295,85 @@ function Filters({ owner, onOwner, client, onClient, clients }: {
         </>
       ) : null}
     </div>
+  );
+}
+
+const GATE_LABEL: Record<ApprovalView["approval"]["gateType"], string> = {
+  spec: "Spec",
+  prod_merge: "Prod merge",
+  prod_sql: "Prod SQL",
+};
+
+function WaitingOnYou({ approvals, at }: { approvals: ApprovalView[]; at: Date }) {
+  return (
+    <Panel
+      title="Waiting on you"
+      action={approvals.length > 0
+        ? <span className="text-[12px] text-faint">{approvals.length} pending</span>
+        : null}
+    >
+      {approvals.length === 0 ? (
+        <p className="m-0 text-[13px] text-muted">
+          Nothing waiting. Gates the agent raises appear here to approve or reject.
+        </p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+          {approvals.map((v) => <ApprovalCard key={v.approval.id} view={v} at={at} />)}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
+  const { approval, repo, branch } = view;
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const decide = (decision: "approved" | "rejected") => {
+    setError(null);
+    start(async () => {
+      const res = await decideApproval(approval.id, decision);
+      if (!res.ok) setError(res.error ?? "Could not record the decision.");
+    });
+  };
+  return (
+    <li className="rounded-[10px] border border-line bg-card p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded-[5px] border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">
+          {GATE_LABEL[approval.gateType]}
+        </span>
+        <span className="text-[13px] font-medium">{approval.title}</span>
+        <span className="ml-auto text-[11px] text-faint">{sinceWords(approval.createdAt, at)}</span>
+      </div>
+      {approval.detail ? (
+        <p className="mt-1 mb-0 text-[12px] text-muted">{approval.detail}</p>
+      ) : null}
+      {repo ? (
+        <p className="mt-1 mb-0 text-[11px] text-faint">
+          {repo}{branch ? ` · ${branch}` : ""}
+        </p>
+      ) : null}
+      <div className="mt-2 flex items-center gap-2">
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => decide("approved")}
+          className="rounded-[7px] bg-good px-2.5 py-1 text-[12px] font-medium text-ground disabled:opacity-50"
+        >
+          Approve
+        </button>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => decide("rejected")}
+          className="rounded-[7px] border border-line px-2.5 py-1 text-[12px] disabled:opacity-50"
+        >
+          Reject
+        </button>
+        {pending ? <span className="text-[11px] text-faint">saving…</span> : null}
+        {error ? <span className="text-[11px] text-bad">{error}</span> : null}
+      </div>
+    </li>
   );
 }
 

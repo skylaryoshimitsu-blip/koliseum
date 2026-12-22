@@ -7,7 +7,8 @@
  */
 
 import type {
-  Connection, ConnectionStatus, Event, Health, Project, Provider, Resource,
+  Approval, Connection, ConnectionStatus, Decision, DecidedFrom, Event,
+  GateType, Health, Project, Provider, Resource,
   Run, RunStatus, Severity, SyncState,
 } from "../types.ts";
 
@@ -116,6 +117,30 @@ export const toSyncState = (r: SyncStateRow): SyncState => ({
   lastSyncedAt: r.last_synced_at,
   lastError: r.last_error,
   cursor: r.cursor ?? {},
+});
+
+export interface ApprovalRow {
+  id: string;
+  run_id: string | null;
+  gate_type: GateType;
+  title: string;
+  detail: string | null;
+  decision: Decision;
+  decided_from: DecidedFrom | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
+export const toApproval = (r: ApprovalRow): Approval => ({
+  id: r.id,
+  runId: r.run_id,
+  gateType: r.gate_type,
+  title: r.title,
+  detail: r.detail,
+  decision: r.decision,
+  decidedFrom: r.decided_from,
+  decidedAt: r.decided_at,
+  createdAt: r.created_at,
 });
 
 export const toRun = (r: RunRow): Run => ({

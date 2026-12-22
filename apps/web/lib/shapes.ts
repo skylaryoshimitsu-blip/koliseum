@@ -6,7 +6,7 @@
  * into the browser bundle and fail the build.
  */
 
-import type { Connection, Project, Resource, Run, StoredEvent, SyncState } from "@koliseum/core";
+import type { Approval, Connection, Project, Resource, Run, StoredEvent, SyncState } from "@koliseum/core";
 
 /** How many events the feed shows. */
 export const FEED_SIZE = 50;
@@ -21,6 +21,13 @@ export const RUNS_LIMIT = 25;
  */
 export const EVENT_WINDOW = 500;
 
+/** A pending gate, with the repo of the run that raised it for context. */
+export interface ApprovalView {
+  approval: Approval;
+  repo: string | null;
+  branch: string | null;
+}
+
 export interface HomeData {
   /** Non-secret configuration, including the owner's display name. */
   settings: Record<string, unknown>;
@@ -30,6 +37,7 @@ export interface HomeData {
   connections: Connection[];
   syncStates: SyncState[];
   runs: Run[];
+  approvals: ApprovalView[];
 }
 
 export interface ProjectDetail {
