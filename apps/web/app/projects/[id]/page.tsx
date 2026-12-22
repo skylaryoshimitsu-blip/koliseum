@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { readSession } from "@/lib/supabase/server.ts";
-import { loadProject } from "@/lib/data.ts";
+import { loadProject, loadShell } from "@/lib/data.ts";
+import { shellProjects, engineStatus } from "@/lib/shell-props.ts";
+import { Shell } from "@/components/shell.tsx";
 import { FEED_SIZE } from "@/lib/shapes.ts";
 import {
   HealthDot, Panel, PROVIDER_LABEL, SeverityDot, clockWords, sinceWords,
@@ -15,13 +17,18 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[id]"
   if (session.needsEnrolment || session.needsSecondFactor) redirect("/mfa");
 
   const { id } = await params;
-  const { project, resources, events } = await loadProject(id);
+  const [detail, shell] = await Promise.all([loadProject(id), loadShell()]);
+  const { project, resources, events } = detail;
   if (!project) notFound();
 
   const now = new Date();
 
   return (
-    <div className="flex min-h-screen flex-col gap-6 px-5 py-6 sm:px-8 sm:py-7">
+    <Shell
+      projects={shellProjects(shell.projects)}
+      engine={engineStatus(shell.connections, shell.syncStates, now)}
+    >
+      <div className="flex min-h-screen flex-col gap-6 px-5 py-6 sm:px-8 sm:py-7">
       <div>
         <Link href="/" className="text-[13px]">← Home</Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -87,5 +94,6 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[id]"
         </Panel>
       </div>
     </div>
+    </Shell>
   );
 }

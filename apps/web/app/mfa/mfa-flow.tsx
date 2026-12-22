@@ -25,9 +25,21 @@ export function MfaFlow({ mode }: { mode: "enrol" | "challenge" }) {
       const supabase = createClient();
 
       if (mode === "enrol") {
+        // Clear any half-finished enrolment first. Without this a second
+        // attempt collides with the first on the authenticator's name, and the
+        // unverified factors pile up.
+        const { data: existing } = await supabase.auth.mfa.listFactors();
+        for (const factor of existing?.all ?? []) {
+          if (factor.status !== "verified") {
+            await supabase.auth.mfa.unenroll({ factorId: factor.id });
+          }
+        }
+        if (cancelled) return;
+
         const { data, error: enrolError } = await supabase.auth.mfa.enroll({
           factorType: "totp",
-          friendlyName: `Authenticator ${new Date().toISOString().slice(0, 10)}`,
+          // Unique per attempt, so retries never clash on the name.
+          friendlyName: `Authenticator ${new Date().toISOString().replace(/[:.]/g, "-")}`,
         });
         if (cancelled) return;
         if (enrolError) {
@@ -95,15 +107,22 @@ export function MfaFlow({ mode }: { mode: "enrol" | "challenge" }) {
     <div className="flex flex-col gap-5">
       {enrolment ? (
         <div className="flex flex-col gap-3 rounded-[12px] border border-line bg-card p-5">
-          {/* Supabase returns the QR as an SVG data URL. */}
+          <p className="m-0 text-[12px] text-muted">
+            Open your authenticator app first, then scan this from inside it.
+            Don&rsquo;t tap it or point your camera at it directly.
+          </p>
+          {/* Supabase returns the QR as an SVG data URL. Not interactive: it is
+              scanned from an authenticator app, never opened as a link. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={enrolment.qr}
-            alt="QR code for enrolling this account in an authenticator app"
-            className="h-44 w-44 self-center rounded-[8px] bg-white p-2"
+            alt="QR code to scan with an authenticator app"
+            draggable={false}
+            className="pointer-events-none h-44 w-44 self-center rounded-[8px] bg-white p-2 select-none"
           />
           <p className="m-0 text-[12px] text-muted">
-            Can&rsquo;t scan it? Enter this key by hand:
+            No camera, or it won&rsquo;t scan? In the app choose &ldquo;enter a
+            setup key&rdquo; and type this:
           </p>
           <code className="rounded-[8px] bg-field px-3 py-2 font-mono text-[12px] break-all">
             {enrolment.secret}
