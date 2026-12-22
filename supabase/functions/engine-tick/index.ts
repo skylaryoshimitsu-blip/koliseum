@@ -590,6 +590,50 @@ function mapStatus(status) {
   return known.includes(lower) ? lower : "unknown";
 }
 
+// ../../packages/core/src/store/rows.ts
+var toConnection = (r) => ({
+  id: r.id,
+  provider: r.provider,
+  label: r.label,
+  ownerKind: r.owner_kind,
+  clientName: r.client_name,
+  secretName: r.secret_name,
+  status: r.status,
+  expiresAt: r.expires_at,
+  lastOkAt: r.last_ok_at
+});
+var toResource = (r) => ({
+  id: r.id,
+  connectionId: r.connection_id,
+  provider: r.provider,
+  externalId: r.external_id,
+  name: r.name,
+  url: r.url,
+  projectId: r.project_id,
+  hidden: r.hidden,
+  archived: r.archived,
+  lastActivityAt: r.last_activity_at
+});
+var toProject = (r) => ({
+  id: r.id,
+  name: r.name,
+  kind: r.kind,
+  clientName: r.client_name,
+  health: r.health,
+  healthReason: r.health_reason,
+  pinned: r.pinned
+});
+var toEvent = (r) => ({
+  source: r.source,
+  type: r.type,
+  severity: r.severity,
+  title: r.title,
+  url: r.url,
+  externalId: r.external_id,
+  occurredAt: r.occurred_at,
+  payload: r.payload ?? {}
+});
+
 // ../../packages/core/src/store/postgrest.ts
 var PostgrestStore = class {
   #base;
@@ -749,8 +793,14 @@ var PostgrestStore = class {
     return rows.map(toResource);
   }
   async listRecentEventsForProject(projectId, limit) {
+    const { rows: resourceRows } = await this.#request(
+      `/resources?select=id&project_id=eq.${encodeURIComponent(projectId)}`
+    );
+    const ids = resourceRows.map((r) => r.id);
+    if (ids.length === 0) return [];
+    const list = ids.map((id) => `"${id}"`).join(",");
     const { rows } = await this.#request(
-      `/events?select=*&project_id=eq.${encodeURIComponent(projectId)}&order=occurred_at.desc&limit=${limit}`
+      `/events?select=*&resource_id=in.(${list})&order=occurred_at.desc&limit=${limit}`
     );
     return rows.map(toEvent);
   }
@@ -766,48 +816,6 @@ var PostgrestStore = class {
     });
   }
 };
-var toConnection = (r) => ({
-  id: r.id,
-  provider: r.provider,
-  label: r.label,
-  ownerKind: r.owner_kind,
-  clientName: r.client_name,
-  secretName: r.secret_name,
-  status: r.status,
-  expiresAt: r.expires_at,
-  lastOkAt: r.last_ok_at
-});
-var toResource = (r) => ({
-  id: r.id,
-  connectionId: r.connection_id,
-  provider: r.provider,
-  externalId: r.external_id,
-  name: r.name,
-  url: r.url,
-  projectId: r.project_id,
-  hidden: r.hidden,
-  archived: r.archived,
-  lastActivityAt: r.last_activity_at
-});
-var toProject = (r) => ({
-  id: r.id,
-  name: r.name,
-  kind: r.kind,
-  clientName: r.client_name,
-  health: r.health,
-  healthReason: r.health_reason,
-  pinned: r.pinned
-});
-var toEvent = (r) => ({
-  source: r.source,
-  type: r.type,
-  severity: r.severity,
-  title: r.title,
-  url: r.url,
-  externalId: r.external_id,
-  occurredAt: r.occurred_at,
-  payload: r.payload ?? {}
-});
 
 // ../../packages/core/src/jobs/sync-project.ts
 var DAY_MS = 24 * 60 * 60 * 1e3;

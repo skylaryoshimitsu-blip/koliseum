@@ -205,8 +205,20 @@ export class PostgrestStore implements Store {
   }
 
   async listRecentEventsForProject(projectId: string, limit: number): Promise<Event[]> {
+    // Events link to a project through the resource they were recorded
+    // against, not through events.project_id — that column is null on
+    // everything stored before a resource was grouped, and nothing backfills
+    // it. Resolve the project's resources first, then their events. This
+    // mirrors the dashboard's own project query so the card colour the engine
+    // writes and the project page a click opens agree.
+    const { rows: resourceRows } = await this.#request<{ id: string }>(
+      `/resources?select=id&project_id=eq.${encodeURIComponent(projectId)}`,
+    );
+    const ids = resourceRows.map((r) => r.id);
+    if (ids.length === 0) return [];
+    const list = ids.map((id) => `"${id}"`).join(",");
     const { rows } = await this.#request<EventRow>(
-      `/events?select=*&project_id=eq.${encodeURIComponent(projectId)}` +
+      `/events?select=*&resource_id=in.(${list})` +
         `&order=occurred_at.desc&limit=${limit}`,
     );
     return rows.map(toEvent);
