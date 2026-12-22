@@ -1,0 +1,122 @@
+/** An in-memory Store, so the jobs can be tested without a database. */
+
+import type {
+  Connection, Event, Health, Project, Resource, Store, SyncState,
+} from "../../types.ts";
+
+export class FakeStore implements Store {
+  settings: Record<string, unknown> = { quiet_after_days: 90 };
+  connections: Connection[] = [];
+  resources: Resource[] = [];
+  projects: Project[] = [];
+  syncStates = new Map<string, SyncState>();
+  /** Every event ever offered, including ones rejected as duplicates. */
+  offered: Event[] = [];
+  insertedKeys = new Set<string>();
+  connectionPatches: { id: string; status: string; lastOkAt?: string | null }[] = [];
+  healthWrites: { projectId: string; health: Health; reason: string | null }[] = [];
+  /** Set to make a given method throw, to prove the job survives it. */
+  failOn: string | null = null;
+
+  #maybeFail(name: string) {
+    if (this.failOn === name) throw new Error(`${name} exploded`);
+  }
+
+  async getSettings() { return this.settings; }
+  async listConnections() { return this.connections; }
+
+  async listResources(connectionId: string) {
+    this.#maybeFail("listResources");
+    return this.resources.filter((r) => r.connectionId === connectionId);
+  }
+
+  async upsertResources(rows: Resource[]) {
+    this.#maybeFail("upsertResources");
+    const out: Resource[] = [];
+    for (const row of rows) {
+      const existing = this.resources.find(
+        (r) => r.connectionId === row.connectionId && r.externalId === row.externalId,
+      );
+      if (existing) {
+        Object.assign(existing, { ...row, id: existing.id, projectId: existing.projectId });
+        out.push(existing);
+      } else {
+        const created = { ...row, id: `res_${this.resources.length + 1}` };
+        this.resources.push(created);
+        out.push(created);
+      }
+    }
+    return out;
+  }
+
+  async archiveResources(ids: string[]) {
+    let n = 0;
+    for (const r of this.resources) {
+      if (ids.includes(r.id) && !r.archived) { r.archived = true; n++; }
+    }
+    return n;
+  }
+
+  async insertEvents(events: Event[]) {
+    this.#maybeFail("insertEvents");
+    let added = 0;
+    for (const e of events) {
+      this.offered.push(e);
+      const key = `${e.source}:${e.externalId}`;
+      if (this.insertedKeys.has(key)) continue;   // unique (source, external_id)
+      this.insertedKeys.add(key);
+      added++;
+    }
+    return added;
+  }
+
+  async saveSyncState(state: SyncState) {
+    this.#maybeFail("saveSyncState");
+    this.syncStates.set(state.connectionId, state);
+  }
+
+  async getSyncState(connectionId: string) {
+    return this.syncStates.get(connectionId) ?? null;
+  }
+
+  async updateConnection(id: string, patch: { status: string; lastOkAt?: string | null }) {
+    this.connectionPatches.push({ id, ...patch });
+    const c = this.connections.find((x) => x.id === id);
+    if (c) c.status = patch.status as Connection["status"];
+  }
+
+  async listProjects() { return this.projects; }
+  async listResourcesForProject(projectId: string) {
+    return this.resources.filter((r) => r.projectId === projectId);
+  }
+  async listRecentEventsForProject() { return []; }
+  async setProjectHealth(projectId: string, health: Health, reason: string | null) {
+    this.healthWrites.push({ projectId, health, reason });
+    const p = this.projects.find((x) => x.id === projectId);
+    if (p) { p.health = health; p.healthReason = reason; }
+  }
+}
+
+export function connection(over: Partial<Connection> = {}): Connection {
+  return {
+    id: "c1", provider: "github", label: "Golden GitHub", ownerKind: "own",
+    clientName: null, secretName: "GITHUB_TOKEN_OWN", status: "pending",
+    expiresAt: null, lastOkAt: null, ...over,
+  };
+}
+
+export function resource(over: Partial<Resource> = {}): Resource {
+  return {
+    id: "res_1", connectionId: "c1", provider: "github", externalId: "1",
+    name: "owner/repo", url: null, projectId: null, hidden: false,
+    archived: false, lastActivityAt: new Date().toISOString(), ...over,
+  };
+}
+
+export function event(over: Partial<Event> = {}): Event {
+  return {
+    source: "github", type: "commit.head", severity: "info", title: "t",
+    url: null, externalId: "e1", occurredAt: new Date().toISOString(),
+    payload: {}, ...over,
+  };
+}

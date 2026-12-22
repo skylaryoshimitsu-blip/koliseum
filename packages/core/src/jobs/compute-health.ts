@@ -1,46 +1,124 @@
 /**
- * Job: computeHealth — stub.
+ * Job: computeHealth — roll a project's recent events and the state of the
+ * connections feeding it into one health value plus a readable reason.
  *
- * Rolls recent events and connection status up into a single `projects.health`
- * value plus a human-readable `health_reason`.
+ * Runtime contract: standard web APIs only, nothing host-specific.
  *
- * Runtime contract: standard web APIs only (fetch, AbortSignal, URL,
- * crypto.subtle). No Node-only modules — this runs on edge/serverless.
+ * Rules (Task 2, item 8):
+ *   failing  — the latest deploy failed, or default-branch CI failed
+ *   warning  — an open advisor warning, or a failing connection
+ *   healthy  — otherwise
+ *
+ * A resource with no project is not this job's business; the caller passes
+ * only the resources assigned to the project.
  */
 
 import type {
-  ConnectionStatus,
+  Connection,
   Event,
   Health,
-  Timestamp,
+  Project,
+  Resource,
+  Store,
 } from "../types.ts";
 
 export interface ComputeHealthInput {
-  projectId: string;
-  /** Events considered for the rollup, newest first. */
+  project: Project;
+  /** Resources assigned to this project. Unassigned ones are never passed. */
+  resources: Resource[];
+  /** Recent events for the project, newest first. */
   events: Event[];
-  /** Status of every connection feeding this project. */
-  connectionStatuses: ConnectionStatus[];
-  /** Evaluation time, so the result is deterministic in tests. */
-  now: Timestamp;
-  signal?: AbortSignal;
+  /** The connections those resources belong to. */
+  connections: Connection[];
+  store?: Store;
+  now: Date;
 }
 
 export interface ComputeHealthResult {
   projectId: string;
   health: Health;
-  /** Short explanation stored in `projects.health_reason`. */
   reason: string | null;
-  /** True when the value differs from what is already stored. */
+  /** True when this differs from what the project already carried. */
   changed: boolean;
 }
 
-/**
- * Not implemented yet — scaffold only.
- */
 export async function computeHealth(
   input: ComputeHealthInput,
 ): Promise<ComputeHealthResult> {
-  void input;
-  throw new Error("computeHealth: not implemented");
+  const { project, resources, events, connections, store } = input;
+  const verdict = decide(resources, events, connections);
+
+  const changed =
+    verdict.health !== project.health || verdict.reason !== project.healthReason;
+
+  if (changed && store) {
+    await store.setProjectHealth(project.id, verdict.health, verdict.reason);
+  }
+
+  return {
+    projectId: project.id,
+    health: verdict.health,
+    reason: verdict.reason,
+    changed,
+  };
+}
+
+/** Pure decision, exported so the rules can be tested without a store. */
+export function decide(
+  resources: Resource[],
+  events: Event[],
+  connections: Connection[],
+): { health: Health; reason: string | null } {
+  const ids = new Set(resources.map((r) => r.id));
+
+  // Newest first; the first deployment event per resource is its latest.
+  const ordered = [...events].sort(
+    (a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt),
+  );
+
+  const latestDeployByResource = new Map<string, Event>();
+  for (const event of ordered) {
+    if (!event.type.startsWith("deployment.")) continue;
+    const key = String(event.payload["project"] ?? event.type);
+    if (!latestDeployByResource.has(key)) latestDeployByResource.set(key, event);
+  }
+
+  for (const [, event] of latestDeployByResource) {
+    if (event.type === "deployment.error") {
+      const detail = event.payload["error"];
+      return {
+        health: "failing",
+        reason: typeof detail === "string" && detail.length > 0
+          ? `Latest deploy failed: ${detail}`
+          : "Latest deploy failed",
+      };
+    }
+  }
+
+  const ciFailure = ordered.find(
+    (e) => e.type === "ci.result" && e.severity === "critical",
+  );
+  if (ciFailure) {
+    return { health: "failing", reason: `CI failed: ${ciFailure.title}` };
+  }
+
+  const advisorWarning = ordered.find(
+    (e) => e.type.startsWith("advisor.") &&
+      (e.severity === "warning" || e.severity === "critical"),
+  );
+  if (advisorWarning) {
+    return { health: "warning", reason: `Advisor: ${advisorWarning.title}` };
+  }
+
+  const broken = connections.filter(
+    (c) => c.status === "failing" || c.status === "expired",
+  );
+  if (broken.length > 0) {
+    const names = broken.map((c) => `${c.label} (${c.status})`).join(", ");
+    return { health: "warning", reason: `Connection not syncing: ${names}` };
+  }
+
+  // Referenced so an empty project is explicitly healthy rather than accidental.
+  void ids;
+  return { health: "healthy", reason: null };
 }

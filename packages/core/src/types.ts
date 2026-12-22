@@ -66,3 +66,69 @@ export interface CredentialRef {
   /** Name of the secret in the host's secret store — never the value. */
   secretName: string;
 }
+
+/** A row of `public.connections`. */
+export interface Connection {
+  id: string;
+  provider: Provider;
+  label: string;
+  ownerKind: OwnerKind;
+  clientName: string | null;
+  /** Name of the secret holding the token. Never the token. */
+  secretName: string;
+  status: ConnectionStatus;
+  expiresAt: Timestamp | null;
+  lastOkAt: Timestamp | null;
+}
+
+/** A row of `public.projects`. */
+export interface Project {
+  id: string;
+  name: string;
+  kind: ProjectKind;
+  clientName: string | null;
+  health: Health;
+  healthReason: string | null;
+  pinned: boolean;
+}
+
+/** A row of `public.sync_state`. */
+export interface SyncState {
+  connectionId: string;
+  lastSyncedAt: Timestamp | null;
+  lastError: string | null;
+  cursor: SyncCursor;
+}
+
+/**
+ * Everything the jobs need from the database, as a port.
+ *
+ * The jobs never speak to a host directly; a runner supplies an
+ * implementation. That is what lets the same jobs run on the scheduled
+ * function now and on a VPS later.
+ */
+export interface Store {
+  getSettings(): Promise<Record<string, unknown>>;
+  listConnections(): Promise<Connection[]>;
+  listResources(connectionId: string): Promise<Resource[]>;
+  /** Upsert on (connection_id, external_id). Returns the stored rows. */
+  upsertResources(rows: Resource[]): Promise<Resource[]>;
+  /** Mark resources archived by id. Returns how many changed. */
+  archiveResources(resourceIds: string[]): Promise<number>;
+  /** Insert, ignoring duplicates on (source, external_id). Returns rows added. */
+  insertEvents(events: Event[], resourceId: string | null): Promise<number>;
+  saveSyncState(state: SyncState): Promise<void>;
+  getSyncState(connectionId: string): Promise<SyncState | null>;
+  updateConnection(
+    id: string,
+    patch: { status: ConnectionStatus; lastOkAt?: Timestamp | null },
+  ): Promise<void>;
+  listProjects(): Promise<Project[]>;
+  listResourcesForProject(projectId: string): Promise<Resource[]>;
+  listRecentEventsForProject(projectId: string, limit: number): Promise<Event[]>;
+  setProjectHealth(
+    projectId: string,
+    health: Health,
+    reason: string | null,
+  ): Promise<void>;
+}
