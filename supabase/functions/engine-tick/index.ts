@@ -693,7 +693,6 @@ var PostgrestStore = class {
       external_id: r.externalId,
       name: r.name,
       url: r.url,
-      hidden: r.hidden,
       archived: r.archived,
       last_activity_at: r.lastActivityAt
     }));
