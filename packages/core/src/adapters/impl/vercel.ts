@@ -1,0 +1,229 @@
+/**
+ * Vercel deploy-hosting adapter — read endpoints only.
+ *
+ * Vercel tokens cannot be made read-only, so this file calls nothing but GET
+ * endpoints by construction.
+ *
+ * Endpoints verified against the published OpenAPI spec: `GET /v10/projects`
+ * and `GET /v7/deployments`, which already carries `errorCode` / `errorMessage`
+ * so a failed build needs no second request.
+ */
+
+import type {
+  Deployment,
+  DeployHostingAdapter,
+  DeploymentState,
+  DeployProject,
+  DeployTarget,
+} from "../deploy-hosting.ts";
+import type { Event, Resource } from "../../types.ts";
+import { HttpClient, type HttpClientOptions } from "./http.ts";
+
+const API = "https://api.vercel.com";
+const PAGE = 100;
+const MAX_PAGES = 10;
+/** How many recent deployments to look at per project. */
+const DEPLOYMENTS_PER_PROJECT = 5;
+
+interface VcProject {
+  id: string;
+  name: string;
+  framework: string | null;
+  updatedAt?: number;
+}
+
+interface VcDeployment {
+  uid?: string;
+  id?: string;
+  name: string;
+  url: string | null;
+  state?: string;
+  readyState?: string;
+  target: string | null;
+  created: number;
+  ready?: number;
+  projectId?: string;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  inspectorUrl?: string | null;
+  meta?: Record<string, string>;
+}
+
+export interface VercelAdapterOptions extends HttpClientOptions {
+  /** Team slug or id, when the token is scoped to a team. */
+  teamId?: string;
+}
+
+export class VercelAdapter implements DeployHostingAdapter {
+  readonly id = "vercel";
+  readonly #http: HttpClient;
+  readonly #teamQuery: string;
+
+  constructor(options: VercelAdapterOptions) {
+    this.#http = new HttpClient(options);
+    this.#teamQuery = options.teamId ? `&teamId=${encodeURIComponent(options.teamId)}` : "";
+  }
+
+  async verify(signal?: AbortSignal): Promise<boolean> {
+    await this.#http.getJson<unknown>(`${API}/v2/user`, signal);
+    return true;
+  }
+
+  async listProjects(signal?: AbortSignal): Promise<DeployProject[]> {
+    const out: DeployProject[] = [];
+    let from: string | number | undefined;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const url =
+        `${API}/v10/projects?limit=${PAGE}${this.#teamQuery}` +
+        (from === undefined ? "" : `&from=${from}`);
+      const body = await this.#http.getJson<{
+        projects: VcProject[];
+        pagination?: { next: number | null };
+      }>(url, signal);
+
+      for (const p of body.projects ?? []) {
+        out.push({
+          externalId: p.id,
+          name: p.name,
+          framework: p.framework,
+          region: null,
+          url: null,
+        });
+      }
+
+      const next = body.pagination?.next;
+      if (next === null || next === undefined) break;
+      from = next;
+    }
+    return out;
+  }
+
+  /** One request; both the mapped deployments and the error summaries come from it. */
+  async #raw(
+    projectExternalId: string,
+    limit: number,
+    target: string,
+    signal?: AbortSignal,
+  ): Promise<VcDeployment[]> {
+    const body = await this.#http.getJson<{ deployments: VcDeployment[] }>(
+      `${API}/v7/deployments?projectId=${encodeURIComponent(projectExternalId)}&limit=${limit}${target}${this.#teamQuery}`,
+      signal,
+    );
+    return body.deployments ?? [];
+  }
+
+  async listDeployments(
+    projectExternalId: string,
+    options?: { target?: DeployTarget; limit?: number; signal?: AbortSignal },
+  ): Promise<Deployment[]> {
+    const limit = options?.limit ?? DEPLOYMENTS_PER_PROJECT;
+    const target = options?.target ? `&target=${options.target}` : "";
+    const raw = await this.#raw(projectExternalId, limit, target, options?.signal);
+    return raw.map((d) => ({
+      externalId: d.uid ?? d.id ?? "",
+      projectExternalId,
+      state: mapState(d.state ?? d.readyState),
+      target: d.target === "production" ? ("production" as const) : ("preview" as const),
+      url: d.url ? `https://${d.url}` : null,
+      commitSha: d.meta?.["githubCommitSha"] ?? null,
+      createdAt: new Date(d.created).toISOString(),
+      readyAt: d.ready ? new Date(d.ready).toISOString() : null,
+    }));
+  }
+
+  /** Names only. Koliseum checks that a variable is present, never its value. */
+  async listEnvVarNames(
+    projectExternalId: string,
+    target: DeployTarget,
+    signal?: AbortSignal,
+  ): Promise<string[]> {
+    const body = await this.#http.getJson<{ envs: { key: string; target?: string[] }[] }>(
+      `${API}/v9/projects/${encodeURIComponent(projectExternalId)}/env${this.#teamQuery ? `?${this.#teamQuery.slice(1)}` : ""}`,
+      signal,
+    );
+    return (body.envs ?? [])
+      .filter((e) => !e.target || e.target.includes(target))
+      .map((e) => e.key);
+  }
+
+  toResources(projects: DeployProject[], connectionId: string): Resource[] {
+    return projects.map((p) => ({
+      id: "",
+      connectionId,
+      provider: "vercel" as const,
+      externalId: p.externalId,
+      name: p.name,
+      url: p.url,
+      projectId: null,
+      hidden: false,
+      archived: false,
+      lastActivityAt: null,
+    }));
+  }
+
+  async collectEvents(resource: Resource, signal?: AbortSignal): Promise<Event[]> {
+    const raw = await this.#raw(resource.externalId, DEPLOYMENTS_PER_PROJECT, "", signal);
+
+    const errorsById = new Map<string, string>();
+    for (const d of raw) {
+      const key = d.uid ?? d.id ?? "";
+      const summary = errorSummary(d);
+      if (summary) errorsById.set(key, summary);
+    }
+
+    const deployments = raw.map((d) => ({
+      externalId: d.uid ?? d.id ?? "",
+      state: mapState(d.state ?? d.readyState),
+      target: d.target === "production" ? ("production" as const) : ("preview" as const),
+      url: d.url ? `https://${d.url}` : null,
+      createdAt: new Date(d.created).toISOString(),
+      readyAt: d.ready ? new Date(d.ready).toISOString() : null,
+    }));
+
+    return deployments.map((d) => {
+      const failed = d.state === "error";
+      const reason = errorsById.get(d.externalId);
+      return {
+        source: "vercel" as const,
+        type: `deployment.${d.state}`,
+        severity: failed ? ("critical" as const) : ("info" as const),
+        title: failed
+          ? `${resource.name} ${d.target} deploy failed: ${reason ?? "no reason given"}`
+          : `${resource.name} ${d.target} deploy ${d.state}`,
+        url: d.url,
+        externalId: `vercel:deployment:${d.externalId}:${d.state}`,
+        occurredAt: d.readyAt ?? d.createdAt,
+        payload: {
+          project: resource.name,
+          target: d.target,
+          state: d.state,
+          ...(reason ? { error: reason } : {}),
+        },
+      };
+    });
+  }
+}
+
+/** A short, human-readable reason. Truncated so one bad build cannot bloat a row. */
+function errorSummary(d: VcDeployment): string | null {
+  const parts = [d.errorCode, d.errorMessage].filter(
+    (x): x is string => typeof x === "string" && x.length > 0,
+  );
+  if (parts.length === 0) return null;
+  const text = parts.join(": ");
+  return text.length > 300 ? `${text.slice(0, 297)}...` : text;
+}
+
+function mapState(state: string | undefined): DeploymentState {
+  switch ((state ?? "").toUpperCase()) {
+    case "BLOCKED": return "blocked";
+    case "BUILDING": return "building";
+    case "CANCELED": return "canceled";
+    case "DELETED": return "deleted";
+    case "ERROR": return "error";
+    case "INITIALIZING": return "initializing";
+    case "QUEUED": return "queued";
+    case "READY": return "ready";
+    default: return "queued";
+  }
+}

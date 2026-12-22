@@ -5,7 +5,7 @@
  * Interface only.
  */
 
-import type { Health, Severity } from "../types.js";
+import type { Health, Severity } from "../types.ts";
 
 export interface NotificationTarget {
   /** Logical channel name, resolved to a destination by the implementation. */

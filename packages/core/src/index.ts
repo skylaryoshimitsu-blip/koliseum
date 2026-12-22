@@ -1,5 +1,5 @@
 /** @koliseum/core — shared domain types, adapter interfaces and jobs. */
 
-export type * from "./types.js";
-export type * from "./adapters/index.js";
-export * from "./jobs/index.js";
+export type * from "./types.ts";
+export type * from "./adapters/index.ts";
+export * from "./jobs/index.ts";

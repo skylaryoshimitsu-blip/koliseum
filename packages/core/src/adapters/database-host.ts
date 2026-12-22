@@ -6,14 +6,27 @@
  * Interface only.
  */
 
-import type { Event, Resource, SyncCursor, Timestamp } from "../types.js";
+import type { Event, Resource, Timestamp } from "../types.ts";
 
+/** Supabase project states, lowercased. Verified against the Management API spec. */
 export type DatabaseStatus =
   | "active_healthy"
-  | "inactive"
+  | "active_unhealthy"
   | "coming_up"
+  | "going_down"
+  | "inactive"
+  | "init_failed"
+  | "pause_failed"
+  | "pausing"
+  | "promoting"
+  | "removed"
+  | "resizing"
+  | "restarting"
+  | "restore_failed"
   | "restoring"
-  | "unknown";
+  | "rightsizing"
+  | "unknown"
+  | "upgrading";
 
 export interface DatabaseProject {
   externalId: string;
@@ -51,9 +64,11 @@ export interface DatabaseHostAdapter {
     projectExternalId: string,
     signal?: AbortSignal,
   ): Promise<AdvisorFinding[]>;
-  pullEvents(
-    cursor: SyncCursor,
-    signal?: AbortSignal,
-  ): Promise<{ events: Event[]; cursor: SyncCursor }>;
+  /**
+   * Events for ONE resource. The job decides which resources to call this for,
+   * so that quiet resources can be detailed once a day instead of every run
+   * (settings.quiet_after_days).
+   */
+  collectEvents(resource: Resource, signal?: AbortSignal): Promise<Event[]>;
   toResources(projects: DatabaseProject[], connectionId: string): Resource[];
 }

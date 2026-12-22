@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Refuse commits on the production branch.
+#
+# Work goes on a feature branch and reaches main only through a reviewed,
+# merged pull request. This hook exists because the rule was broken once:
+# a fresh clone checks out main, and committing before looking is easy.
+#
+# Installed by the root package.json "prepare" script, which points
+# core.hooksPath at this directory. To install by hand:
+#     git config core.hooksPath .githooks
+#
+# To override deliberately (it will be recorded in the commit):
+#     git commit --no-verify
+
+set -u
+
+protected_branches="main master"
+branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
+
+for protected in $protected_branches; do
+  if [ "$branch" = "$protected" ]; then
+    cat >&2 <<MSG
+
+  ✖ Refusing to commit directly on '$branch'.
+
+    '$branch' is the production branch. Put this work on a feature branch:
+
+        git checkout -b claude/<topic>
+        git commit ...
+
+    If the commit is already written, move it instead of losing it:
+
+        git branch claude/<topic>
+        git reset --hard origin/$branch
+        git checkout claude/<topic>
+
+MSG
+    exit 1
+  fi
+done
+
+exit 0

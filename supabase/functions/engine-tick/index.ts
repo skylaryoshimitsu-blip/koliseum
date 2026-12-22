@@ -1,0 +1,1113 @@
+// GENERATED FILE — DO NOT EDIT.
+//
+// Built from apps/engine/src/main.ts and the packages/core jobs and adapters
+// it imports. Editing this file directly will be undone by the next build.
+//
+// To change the engine, edit apps/engine/src/main.ts (or the core jobs and
+// adapters), then regenerate from the repo root:
+//
+//     pnpm build:engine
+//
+// It is committed rather than built on deploy so that what Supabase runs is
+// exactly what was reviewed on the branch.
+
+
+// ../../packages/core/src/adapters/impl/http.ts
+var AdapterAuthError = class extends Error {
+  status;
+  constructor(status, message) {
+    super(message);
+    this.name = "AdapterAuthError";
+    this.status = status;
+  }
+};
+var AdapterRateLimitError = class extends Error {
+  retryAfterMs;
+  constructor(retryAfterMs, message) {
+    super(message);
+    this.name = "AdapterRateLimitError";
+    this.retryAfterMs = retryAfterMs;
+  }
+};
+var AdapterHttpError = class extends Error {
+  status;
+  constructor(status, message) {
+    super(message);
+    this.name = "AdapterHttpError";
+    this.status = status;
+  }
+};
+var DEFAULT_MAX_RETRIES = 2;
+var DEFAULT_MAX_WAIT_MS = 3e4;
+function realSleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+function retryDelayMs(response, now) {
+  const retryAfter = response.headers.get("retry-after");
+  if (retryAfter !== null) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds)) return Math.max(0, seconds * 1e3);
+    const at = Date.parse(retryAfter);
+    if (Number.isFinite(at)) return Math.max(0, at - now);
+  }
+  const reset = response.headers.get("x-ratelimit-reset");
+  const remaining = response.headers.get("x-ratelimit-remaining");
+  if (reset !== null && (remaining === null || remaining === "0")) {
+    const at = Number(reset) * 1e3;
+    if (Number.isFinite(at)) return Math.max(0, at - now);
+  }
+  return null;
+}
+function isRateLimited(response) {
+  if (response.status === 429) return true;
+  if (response.status !== 403) return false;
+  return response.headers.get("x-ratelimit-remaining") === "0";
+}
+var HttpClient = class {
+  #token;
+  #fetch;
+  #sleep;
+  #maxRetries;
+  #maxWaitMs;
+  #extraHeaders;
+  constructor(options) {
+    this.#token = options.token;
+    this.#fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.#sleep = options.sleep ?? realSleep;
+    this.#maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+    this.#maxWaitMs = options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS;
+    this.#extraHeaders = options.extraHeaders ?? {};
+  }
+  /** GET a JSON body, retrying a rate limit a bounded number of times. */
+  async getJson(url, signal) {
+    let attempt = 0;
+    for (; ; ) {
+      const response = await this.#fetch(url, {
+        method: "GET",
+        headers: {
+          authorization: `Bearer ${this.#token}`,
+          accept: "application/json",
+          ...this.#extraHeaders
+        },
+        ...signal ? { signal } : {}
+      });
+      if (response.ok) return await response.json();
+      if (isRateLimited(response)) {
+        const delay = retryDelayMs(response, Date.now()) ?? 1e3;
+        if (attempt >= this.#maxRetries || delay > this.#maxWaitMs) {
+          throw new AdapterRateLimitError(
+            delay,
+            `rate limited by ${hostOf(url)}; giving up after ${attempt} retr${attempt === 1 ? "y" : "ies"}`
+          );
+        }
+        attempt += 1;
+        await this.#sleep(delay);
+        continue;
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new AdapterAuthError(
+          response.status,
+          `${hostOf(url)} rejected the token with ${response.status}`
+        );
+      }
+      throw new AdapterHttpError(
+        response.status,
+        `${hostOf(url)} returned ${response.status}`
+      );
+    }
+  }
+};
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "provider";
+  }
+}
+
+// ../../packages/core/src/adapters/impl/github.ts
+var API = "https://api.github.com";
+var PAGE = 100;
+var MAX_PAGES = 10;
+var GitHubAdapter = class {
+  id = "github";
+  #http;
+  constructor(options) {
+    this.#http = new HttpClient({
+      ...options,
+      extraHeaders: {
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "koliseum-engine",
+        ...options.extraHeaders ?? {}
+      }
+    });
+  }
+  async verify(signal) {
+    await this.#http.getJson(`${API}/user`, signal);
+    return true;
+  }
+  async listRepositories(signal) {
+    const out = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const batch = await this.#http.getJson(
+        `${API}/user/repos?per_page=${PAGE}&page=${page}&affiliation=owner,collaborator,organization_member&sort=pushed`,
+        signal
+      );
+      for (const r of batch) {
+        out.push({
+          externalId: String(r.id),
+          fullName: r.full_name,
+          defaultBranch: r.default_branch,
+          private: r.private,
+          archived: r.archived,
+          url: r.html_url,
+          pushedAt: r.pushed_at
+        });
+      }
+      if (batch.length < PAGE) break;
+    }
+    return out;
+  }
+  async listOpenPullRequests(repo, signal) {
+    const pulls = await this.#http.getJson(
+      `${API}/repos/${repo}/pulls?state=open&per_page=${PAGE}`,
+      signal
+    );
+    return pulls.map((p) => ({
+      number: p.number,
+      title: p.title,
+      state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
+      draft: p.draft,
+      url: p.html_url,
+      updatedAt: p.updated_at
+    }));
+  }
+  /**
+   * Actions runs plus commit statuses for one commit. Never the Checks API —
+   * fine-grained tokens cannot call it.
+   */
+  async listChecks(repo, ref, signal) {
+    const out = [];
+    const runs = await this.#http.getJson(
+      `${API}/repos/${repo}/actions/runs?head_sha=${encodeURIComponent(ref)}&per_page=10`,
+      signal
+    );
+    for (const run of runs.workflow_runs ?? []) {
+      out.push({
+        name: run.name ?? `run ${run.id}`,
+        conclusion: mapConclusion(run.status, run.conclusion),
+        url: run.html_url,
+        completedAt: run.conclusion ? run.updated_at : null
+      });
+    }
+    const combined = await this.#http.getJson(
+      `${API}/repos/${repo}/commits/${encodeURIComponent(ref)}/status`,
+      signal
+    );
+    for (const s of combined.statuses ?? []) {
+      out.push({
+        name: s.context,
+        conclusion: mapStatusState(s.state),
+        url: s.target_url,
+        completedAt: s.updated_at
+      });
+    }
+    return out;
+  }
+  toResources(repositories, connectionId) {
+    return repositories.map((r) => ({
+      id: "",
+      connectionId,
+      provider: "github",
+      externalId: r.externalId,
+      name: r.fullName,
+      url: r.url,
+      projectId: null,
+      hidden: false,
+      archived: r.archived,
+      lastActivityAt: r.pushedAt
+    }));
+  }
+  async collectEvents(resource, signal) {
+    const repo = resource.name;
+    const events = [];
+    const pulls = await this.listOpenPullRequests(repo, signal);
+    for (const p of pulls) {
+      events.push({
+        source: "github",
+        type: "pull_request.open",
+        severity: "info",
+        title: `${repo}#${p.number} ${p.title}`,
+        url: p.url,
+        externalId: `github:pr:${resource.externalId}:${p.number}:${p.updatedAt}`,
+        occurredAt: p.updatedAt,
+        payload: { repo, number: p.number, draft: p.draft }
+      });
+    }
+    const head = await this.#http.getJson(
+      `${API}/repos/${repo}/commits/HEAD`,
+      signal
+    );
+    events.push({
+      source: "github",
+      type: "commit.head",
+      severity: "info",
+      title: `${repo}: ${firstLine(head.commit.message)}`,
+      url: head.html_url,
+      externalId: `github:commit:${resource.externalId}:${head.sha}`,
+      occurredAt: head.commit.author?.date ?? (/* @__PURE__ */ new Date()).toISOString(),
+      payload: { repo, sha: head.sha }
+    });
+    const checks = await this.listChecks(repo, head.sha, signal);
+    for (const c of checks) {
+      const failed = c.conclusion === "failure" || c.conclusion === "timed_out";
+      events.push({
+        source: "github",
+        type: "ci.result",
+        severity: failed ? "critical" : "info",
+        title: `${repo}: ${c.name} ${c.conclusion}`,
+        url: c.url,
+        externalId: `github:ci:${resource.externalId}:${head.sha}:${c.name}`,
+        occurredAt: c.completedAt ?? head.commit.author?.date ?? (/* @__PURE__ */ new Date()).toISOString(),
+        payload: { repo, sha: head.sha, conclusion: c.conclusion }
+      });
+    }
+    return events;
+  }
+};
+function firstLine(message) {
+  const line = message.split("\n", 1)[0] ?? "";
+  return line.length > 120 ? `${line.slice(0, 117)}...` : line;
+}
+function mapConclusion(status, conclusion) {
+  if (status !== "completed") return "pending";
+  switch (conclusion) {
+    case "success":
+      return "success";
+    case "failure":
+      return "failure";
+    case "cancelled":
+      return "cancelled";
+    case "timed_out":
+      return "timed_out";
+    default:
+      return "neutral";
+  }
+}
+function mapStatusState(state) {
+  switch (state) {
+    case "success":
+      return "success";
+    case "failure":
+    case "error":
+      return "failure";
+    case "pending":
+      return "pending";
+    default:
+      return "neutral";
+  }
+}
+
+// ../../packages/core/src/adapters/impl/vercel.ts
+var API2 = "https://api.vercel.com";
+var PAGE2 = 100;
+var MAX_PAGES2 = 10;
+var DEPLOYMENTS_PER_PROJECT = 5;
+var VercelAdapter = class {
+  id = "vercel";
+  #http;
+  #teamQuery;
+  constructor(options) {
+    this.#http = new HttpClient(options);
+    this.#teamQuery = options.teamId ? `&teamId=${encodeURIComponent(options.teamId)}` : "";
+  }
+  async verify(signal) {
+    await this.#http.getJson(`${API2}/v2/user`, signal);
+    return true;
+  }
+  async listProjects(signal) {
+    const out = [];
+    let from;
+    for (let page = 0; page < MAX_PAGES2; page++) {
+      const url = `${API2}/v10/projects?limit=${PAGE2}${this.#teamQuery}` + (from === void 0 ? "" : `&from=${from}`);
+      const body = await this.#http.getJson(url, signal);
+      for (const p of body.projects ?? []) {
+        out.push({
+          externalId: p.id,
+          name: p.name,
+          framework: p.framework,
+          region: null,
+          url: null
+        });
+      }
+      const next = body.pagination?.next;
+      if (next === null || next === void 0) break;
+      from = next;
+    }
+    return out;
+  }
+  /** One request; both the mapped deployments and the error summaries come from it. */
+  async #raw(projectExternalId, limit, target, signal) {
+    const body = await this.#http.getJson(
+      `${API2}/v7/deployments?projectId=${encodeURIComponent(projectExternalId)}&limit=${limit}${target}${this.#teamQuery}`,
+      signal
+    );
+    return body.deployments ?? [];
+  }
+  async listDeployments(projectExternalId, options) {
+    const limit = options?.limit ?? DEPLOYMENTS_PER_PROJECT;
+    const target = options?.target ? `&target=${options.target}` : "";
+    const raw = await this.#raw(projectExternalId, limit, target, options?.signal);
+    return raw.map((d) => ({
+      externalId: d.uid ?? d.id ?? "",
+      projectExternalId,
+      state: mapState(d.state ?? d.readyState),
+      target: d.target === "production" ? "production" : "preview",
+      url: d.url ? `https://${d.url}` : null,
+      commitSha: d.meta?.["githubCommitSha"] ?? null,
+      createdAt: new Date(d.created).toISOString(),
+      readyAt: d.ready ? new Date(d.ready).toISOString() : null
+    }));
+  }
+  /** Names only. Koliseum checks that a variable is present, never its value. */
+  async listEnvVarNames(projectExternalId, target, signal) {
+    const body = await this.#http.getJson(
+      `${API2}/v9/projects/${encodeURIComponent(projectExternalId)}/env${this.#teamQuery ? `?${this.#teamQuery.slice(1)}` : ""}`,
+      signal
+    );
+    return (body.envs ?? []).filter((e) => !e.target || e.target.includes(target)).map((e) => e.key);
+  }
+  toResources(projects, connectionId) {
+    return projects.map((p) => ({
+      id: "",
+      connectionId,
+      provider: "vercel",
+      externalId: p.externalId,
+      name: p.name,
+      url: p.url,
+      projectId: null,
+      hidden: false,
+      archived: false,
+      lastActivityAt: null
+    }));
+  }
+  async collectEvents(resource, signal) {
+    const raw = await this.#raw(resource.externalId, DEPLOYMENTS_PER_PROJECT, "", signal);
+    const errorsById = /* @__PURE__ */ new Map();
+    for (const d of raw) {
+      const key = d.uid ?? d.id ?? "";
+      const summary = errorSummary(d);
+      if (summary) errorsById.set(key, summary);
+    }
+    const deployments = raw.map((d) => ({
+      externalId: d.uid ?? d.id ?? "",
+      state: mapState(d.state ?? d.readyState),
+      target: d.target === "production" ? "production" : "preview",
+      url: d.url ? `https://${d.url}` : null,
+      createdAt: new Date(d.created).toISOString(),
+      readyAt: d.ready ? new Date(d.ready).toISOString() : null
+    }));
+    return deployments.map((d) => {
+      const failed = d.state === "error";
+      const reason = errorsById.get(d.externalId);
+      return {
+        source: "vercel",
+        type: `deployment.${d.state}`,
+        severity: failed ? "critical" : "info",
+        title: failed ? `${resource.name} ${d.target} deploy failed: ${reason ?? "no reason given"}` : `${resource.name} ${d.target} deploy ${d.state}`,
+        url: d.url,
+        externalId: `vercel:deployment:${d.externalId}:${d.state}`,
+        occurredAt: d.readyAt ?? d.createdAt,
+        payload: {
+          project: resource.name,
+          target: d.target,
+          state: d.state,
+          ...reason ? { error: reason } : {}
+        }
+      };
+    });
+  }
+};
+function errorSummary(d) {
+  const parts = [d.errorCode, d.errorMessage].filter(
+    (x) => typeof x === "string" && x.length > 0
+  );
+  if (parts.length === 0) return null;
+  const text = parts.join(": ");
+  return text.length > 300 ? `${text.slice(0, 297)}...` : text;
+}
+function mapState(state) {
+  switch ((state ?? "").toUpperCase()) {
+    case "BLOCKED":
+      return "blocked";
+    case "BUILDING":
+      return "building";
+    case "CANCELED":
+      return "canceled";
+    case "DELETED":
+      return "deleted";
+    case "ERROR":
+      return "error";
+    case "INITIALIZING":
+      return "initializing";
+    case "QUEUED":
+      return "queued";
+    case "READY":
+      return "ready";
+    default:
+      return "queued";
+  }
+}
+
+// ../../packages/core/src/adapters/impl/supabase.ts
+var API3 = "https://api.supabase.com";
+var SupabaseAdapter = class {
+  id = "supabase";
+  #http;
+  constructor(options) {
+    this.#http = new HttpClient(options);
+  }
+  async verify(signal) {
+    await this.#http.getJson(`${API3}/v1/projects`, signal);
+    return true;
+  }
+  async listProjects(signal) {
+    const projects = await this.#http.getJson(`${API3}/v1/projects`, signal);
+    return (projects ?? []).map((p) => ({
+      externalId: p.ref,
+      name: p.name,
+      region: p.region,
+      status: mapStatus(p.status),
+      postgresVersion: p.database?.version ?? null,
+      createdAt: p.created_at
+    }));
+  }
+  /**
+   * Not available on the Management API for an arbitrary project, and Phase 1
+   * has no need of it. Returns empty rather than pretending.
+   */
+  async listMigrations(_projectExternalId, _signal) {
+    return [];
+  }
+  async getAdvisors(projectExternalId, signal) {
+    const out = [];
+    for (const kind of ["security", "performance"]) {
+      const body = await this.#http.getJson(
+        `${API3}/v1/projects/${encodeURIComponent(projectExternalId)}/advisors/${kind}`,
+        signal
+      );
+      for (const lint of body.lints ?? []) {
+        out.push({
+          level: mapLevel(lint.level),
+          category: kind,
+          title: lint.title,
+          detail: lint.detail ?? lint.description ?? "",
+          remediationUrl: lint.remediation ?? null
+        });
+      }
+    }
+    return out;
+  }
+  toResources(projects, connectionId) {
+    return projects.map((p) => ({
+      id: "",
+      connectionId,
+      provider: "supabase",
+      externalId: p.externalId,
+      name: p.name,
+      url: `https://supabase.com/dashboard/project/${p.externalId}`,
+      projectId: null,
+      hidden: false,
+      archived: p.status === "removed",
+      lastActivityAt: null
+    }));
+  }
+  async collectEvents(resource, signal) {
+    const events = [];
+    const projects = await this.listProjects(signal);
+    const self = projects.find((p) => p.externalId === resource.externalId);
+    if (self && self.status !== "active_healthy") {
+      events.push({
+        source: "supabase",
+        type: "project.status",
+        severity: self.status === "inactive" ? "warning" : "critical",
+        title: `${resource.name} is ${self.status.replace(/_/g, " ")}`,
+        url: resource.url,
+        externalId: `supabase:status:${resource.externalId}:${self.status}`,
+        occurredAt: (/* @__PURE__ */ new Date()).toISOString(),
+        payload: { project: resource.name, status: self.status }
+      });
+    }
+    const advisors = await this.getAdvisors(resource.externalId, signal);
+    for (const a of advisors) {
+      if (a.level === "info") continue;
+      events.push({
+        source: "supabase",
+        type: `advisor.${a.category}`,
+        severity: a.level === "error" ? "critical" : "warning",
+        title: `${resource.name}: ${a.title}`,
+        url: a.remediationUrl,
+        externalId: `supabase:advisor:${resource.externalId}:${a.category}:${a.title}`,
+        occurredAt: (/* @__PURE__ */ new Date()).toISOString(),
+        payload: { project: resource.name, category: a.category, detail: a.detail }
+      });
+    }
+    return events;
+  }
+};
+function mapLevel(level) {
+  switch (level) {
+    case "ERROR":
+      return "error";
+    case "WARN":
+      return "warning";
+    default:
+      return "info";
+  }
+}
+function mapStatus(status) {
+  const lower = status.toLowerCase();
+  const known = [
+    "active_healthy",
+    "active_unhealthy",
+    "coming_up",
+    "going_down",
+    "inactive",
+    "init_failed",
+    "pause_failed",
+    "pausing",
+    "promoting",
+    "removed",
+    "resizing",
+    "restarting",
+    "restore_failed",
+    "restoring",
+    "rightsizing",
+    "unknown",
+    "upgrading"
+  ];
+  return known.includes(lower) ? lower : "unknown";
+}
+
+// ../../packages/core/src/store/postgrest.ts
+var PostgrestStore = class {
+  #base;
+  #key;
+  #fetch;
+  constructor(options) {
+    this.#base = `${options.url.replace(/\/$/, "")}/rest/v1`;
+    this.#key = options.serviceKey;
+    this.#fetch = options.fetch ?? ((i, init) => globalThis.fetch(i, init));
+  }
+  async #request(path, init = {}) {
+    const { prefer, ...rest } = init;
+    const response = await this.#fetch(`${this.#base}${path}`, {
+      ...rest,
+      headers: {
+        apikey: this.#key,
+        authorization: `Bearer ${this.#key}`,
+        "content-type": "application/json",
+        ...prefer ? { prefer } : {},
+        ...rest.headers
+      }
+    });
+    if (!response.ok) {
+      const body = await response.text();
+      throw new Error(
+        `postgrest ${response.status} on ${path.split("?")[0]}: ${body.slice(0, 200)}`
+      );
+    }
+    const countHeader = response.headers.get("content-range");
+    const text = await response.text();
+    const rows = text.length === 0 ? [] : JSON.parse(text);
+    return { rows: Array.isArray(rows) ? rows : [rows], countHeader };
+  }
+  async getSettings() {
+    const { rows } = await this.#request(
+      "/settings?select=key,value"
+    );
+    const out = {};
+    for (const row of rows) out[row.key] = row.value;
+    return out;
+  }
+  async listConnections() {
+    const { rows } = await this.#request("/connections?select=*");
+    return rows.map(toConnection);
+  }
+  async listResources(connectionId) {
+    const { rows } = await this.#request(
+      `/resources?select=*&connection_id=eq.${encodeURIComponent(connectionId)}`
+    );
+    return rows.map(toResource);
+  }
+  async upsertResources(rows) {
+    if (rows.length === 0) return [];
+    const body = rows.map((r) => ({
+      connection_id: r.connectionId,
+      provider: r.provider,
+      external_id: r.externalId,
+      name: r.name,
+      url: r.url,
+      hidden: r.hidden,
+      archived: r.archived,
+      last_activity_at: r.lastActivityAt
+    }));
+    const { rows: out } = await this.#request(
+      "/resources?on_conflict=connection_id,external_id",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        prefer: "resolution=merge-duplicates,return=representation"
+      }
+    );
+    return out.map(toResource);
+  }
+  async archiveResources(resourceIds) {
+    if (resourceIds.length === 0) return 0;
+    const list = resourceIds.map((id) => `"${id}"`).join(",");
+    const { rows } = await this.#request(
+      `/resources?id=in.(${list})&select=id`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ archived: true }),
+        prefer: "return=representation"
+      }
+    );
+    return rows.length;
+  }
+  /**
+   * Inserts, ignoring anything that collides on (source, external_id).
+   * Returns how many rows were actually added, so a repeat poll reports zero.
+   */
+  async insertEvents(events, resourceId) {
+    if (events.length === 0) return 0;
+    const body = events.map((e) => ({
+      resource_id: resourceId,
+      project_id: e.payload["projectId"] ?? null,
+      source: e.source,
+      type: e.type,
+      severity: e.severity,
+      title: e.title,
+      url: e.url,
+      payload: e.payload,
+      external_id: e.externalId,
+      occurred_at: e.occurredAt
+    }));
+    const { rows } = await this.#request(
+      "/events?on_conflict=source,external_id&select=id",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        prefer: "resolution=ignore-duplicates,return=representation"
+      }
+    );
+    return rows.length;
+  }
+  async saveSyncState(state) {
+    await this.#request("/sync_state?on_conflict=connection_id", {
+      method: "POST",
+      body: JSON.stringify({
+        connection_id: state.connectionId,
+        last_synced_at: state.lastSyncedAt,
+        last_error: state.lastError,
+        cursor: state.cursor
+      }),
+      prefer: "resolution=merge-duplicates,return=minimal"
+    });
+  }
+  async getSyncState(connectionId) {
+    const { rows } = await this.#request(
+      `/sync_state?select=*&connection_id=eq.${encodeURIComponent(connectionId)}`
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      connectionId: row.connection_id,
+      lastSyncedAt: row.last_synced_at,
+      lastError: row.last_error,
+      cursor: row.cursor ?? {}
+    };
+  }
+  async updateConnection(id, patch) {
+    const body = { status: patch.status };
+    if (patch.lastOkAt !== void 0) body["last_ok_at"] = patch.lastOkAt;
+    await this.#request(`/connections?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      prefer: "return=minimal"
+    });
+  }
+  async listProjects() {
+    const { rows } = await this.#request("/projects?select=*");
+    return rows.map(toProject);
+  }
+  async listResourcesForProject(projectId) {
+    const { rows } = await this.#request(
+      `/resources?select=*&project_id=eq.${encodeURIComponent(projectId)}&archived=is.false`
+    );
+    return rows.map(toResource);
+  }
+  async listRecentEventsForProject(projectId, limit) {
+    const { rows } = await this.#request(
+      `/events?select=*&project_id=eq.${encodeURIComponent(projectId)}&order=occurred_at.desc&limit=${limit}`
+    );
+    return rows.map(toEvent);
+  }
+  async setProjectHealth(projectId, health, reason) {
+    await this.#request(`/projects?id=eq.${encodeURIComponent(projectId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        health,
+        health_reason: reason,
+        updated_at: (/* @__PURE__ */ new Date()).toISOString()
+      }),
+      prefer: "return=minimal"
+    });
+  }
+};
+var toConnection = (r) => ({
+  id: r.id,
+  provider: r.provider,
+  label: r.label,
+  ownerKind: r.owner_kind,
+  clientName: r.client_name,
+  secretName: r.secret_name,
+  status: r.status,
+  expiresAt: r.expires_at,
+  lastOkAt: r.last_ok_at
+});
+var toResource = (r) => ({
+  id: r.id,
+  connectionId: r.connection_id,
+  provider: r.provider,
+  externalId: r.external_id,
+  name: r.name,
+  url: r.url,
+  projectId: r.project_id,
+  hidden: r.hidden,
+  archived: r.archived,
+  lastActivityAt: r.last_activity_at
+});
+var toProject = (r) => ({
+  id: r.id,
+  name: r.name,
+  kind: r.kind,
+  clientName: r.client_name,
+  health: r.health,
+  healthReason: r.health_reason,
+  pinned: r.pinned
+});
+var toEvent = (r) => ({
+  source: r.source,
+  type: r.type,
+  severity: r.severity,
+  title: r.title,
+  url: r.url,
+  externalId: r.external_id,
+  occurredAt: r.occurred_at,
+  payload: r.payload ?? {}
+});
+
+// ../../packages/core/src/jobs/sync-project.ts
+var DAY_MS = 24 * 60 * 60 * 1e3;
+async function syncProject(input) {
+  const { connection, adapter, store, quietAfterDays, now, signal } = input;
+  const result = {
+    connectionId: connection.id,
+    label: connection.label,
+    discovered: 0,
+    archived: 0,
+    detailed: 0,
+    skippedQuiet: 0,
+    eventsInserted: 0,
+    status: "ok",
+    error: null,
+    warnings: []
+  };
+  const previous = await safe(() => store.getSyncState(connection.id), null);
+  const cursor = { ...previous?.cursor ?? {} };
+  const detailedAt = {
+    ...cursor.detailedAt ?? {}
+  };
+  try {
+    const discovered = await discover(adapter, connection.id, signal);
+    result.discovered = discovered.length;
+    const known = await store.listResources(connection.id);
+    const stored = discovered.length > 0 ? await store.upsertResources(discovered) : [];
+    const seen = new Set(discovered.map((r) => r.externalId));
+    const vanished = known.filter((r) => !r.archived && !seen.has(r.externalId));
+    if (vanished.length > 0) {
+      result.archived = await store.archiveResources(vanished.map((r) => r.id));
+    }
+    const live = (stored.length > 0 ? stored : known).filter(
+      (r) => !r.archived && !r.hidden
+    );
+    for (const resource of live) {
+      if (!shouldDetail(resource, detailedAt[resource.externalId], quietAfterDays, now)) {
+        result.skippedQuiet += 1;
+        continue;
+      }
+      try {
+        const events = await adapter.collectEvents(resource, signal);
+        result.detailed += 1;
+        detailedAt[resource.externalId] = now.toISOString();
+        if (events.length > 0) {
+          result.eventsInserted += await store.insertEvents(
+            stamp(events, resource),
+            resource.id
+          );
+        }
+      } catch (error) {
+        if (error instanceof AdapterAuthError) throw error;
+        result.warnings.push(`${resource.name}: ${messageOf(error)}`);
+      }
+    }
+    await store.updateConnection(connection.id, {
+      status: "ok",
+      lastOkAt: now.toISOString()
+    });
+    result.status = "ok";
+  } catch (error) {
+    result.status = error instanceof AdapterAuthError ? expiredOrFailing(connection, now) : "failing";
+    result.error = messageOf(error);
+    await safe(
+      () => store.updateConnection(connection.id, { status: result.status }),
+      void 0
+    );
+  }
+  cursor.detailedAt = detailedAt;
+  await safe(
+    () => store.saveSyncState({
+      connectionId: connection.id,
+      lastSyncedAt: now.toISOString(),
+      lastError: result.error,
+      cursor
+    }),
+    void 0
+  );
+  return result;
+}
+async function discover(adapter, connectionId, signal) {
+  if ("listRepositories" in adapter) {
+    return adapter.toResources(await adapter.listRepositories(signal), connectionId);
+  }
+  if ("listDeployments" in adapter) {
+    return adapter.toResources(await adapter.listProjects(signal), connectionId);
+  }
+  return adapter.toResources(await adapter.listProjects(signal), connectionId);
+}
+function shouldDetail(resource, lastDetailedAt, quietAfterDays, now) {
+  const quiet = resource.lastActivityAt === null || now.getTime() - Date.parse(resource.lastActivityAt) > quietAfterDays * DAY_MS;
+  if (!quiet) return true;
+  if (lastDetailedAt === void 0) return true;
+  return now.getTime() - Date.parse(lastDetailedAt) >= DAY_MS;
+}
+function stamp(events, resource) {
+  if (resource.projectId === null) return events;
+  return events.map((e) => ({ ...e, payload: { ...e.payload, projectId: resource.projectId } }));
+}
+function expiredOrFailing(connection, now) {
+  if (connection.expiresAt === null) return "failing";
+  return Date.parse(connection.expiresAt) <= now.getTime() ? "expired" : "failing";
+}
+function messageOf(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+async function safe(fn, fallback) {
+  try {
+    return await fn();
+  } catch {
+    return fallback;
+  }
+}
+
+// ../../packages/core/src/jobs/compute-health.ts
+async function computeHealth(input) {
+  const { project, resources, events, connections, store } = input;
+  const verdict = decide(resources, events, connections);
+  const changed = verdict.health !== project.health || verdict.reason !== project.healthReason;
+  if (changed && store) {
+    await store.setProjectHealth(project.id, verdict.health, verdict.reason);
+  }
+  return {
+    projectId: project.id,
+    health: verdict.health,
+    reason: verdict.reason,
+    changed
+  };
+}
+function decide(resources, events, connections) {
+  const ids = new Set(resources.map((r) => r.id));
+  const ordered = [...events].sort(
+    (a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt)
+  );
+  const latestDeployByResource = /* @__PURE__ */ new Map();
+  for (const event of ordered) {
+    if (!event.type.startsWith("deployment.")) continue;
+    const key = String(event.payload["project"] ?? event.type);
+    if (!latestDeployByResource.has(key)) latestDeployByResource.set(key, event);
+  }
+  for (const [, event] of latestDeployByResource) {
+    if (event.type === "deployment.error") {
+      const detail = event.payload["error"];
+      return {
+        health: "failing",
+        reason: typeof detail === "string" && detail.length > 0 ? `Latest deploy failed: ${detail}` : "Latest deploy failed"
+      };
+    }
+  }
+  const ciFailure = ordered.find(
+    (e) => e.type === "ci.result" && e.severity === "critical"
+  );
+  if (ciFailure) {
+    return { health: "failing", reason: `CI failed: ${ciFailure.title}` };
+  }
+  const advisorWarning = ordered.find(
+    (e) => e.type.startsWith("advisor.") && (e.severity === "warning" || e.severity === "critical")
+  );
+  if (advisorWarning) {
+    return { health: "warning", reason: `Advisor: ${advisorWarning.title}` };
+  }
+  const broken = connections.filter(
+    (c) => c.status === "failing" || c.status === "expired"
+  );
+  if (broken.length > 0) {
+    const names = broken.map((c) => `${c.label} (${c.status})`).join(", ");
+    return { health: "warning", reason: `Connection not syncing: ${names}` };
+  }
+  void ids;
+  return { health: "healthy", reason: null };
+}
+
+// src/main.ts
+var DEFAULT_QUIET_AFTER_DAYS = 90;
+var RECENT_EVENTS_PER_PROJECT = 50;
+Deno.serve(async (req) => {
+  const started = Date.now();
+  const url = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !serviceKey) {
+    return json(500, { ok: false, error: "SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing" });
+  }
+  const store = new PostgrestStore({ url, serviceKey });
+  const presented = req.headers.get("x-engine-secret") ?? "";
+  if (!await secretMatches(url, serviceKey, presented)) {
+    return json(401, { ok: false, error: "bad or missing x-engine-secret" });
+  }
+  const settings = await store.getSettings();
+  const engineHost = String(settings["engine_host"] ?? "").replace(/^"|"$/g, "");
+  if (engineHost !== "supabase") {
+    console.log(`engine-tick: engine_host is ${engineHost || "unset"}, not supabase \u2014 exiting`);
+    return json(200, { ok: true, skipped: true, engineHost });
+  }
+  const quietAfterDays = Number(settings["quiet_after_days"] ?? DEFAULT_QUIET_AFTER_DAYS);
+  const now = /* @__PURE__ */ new Date();
+  const connections = await store.listConnections();
+  const summaries = [];
+  for (const connection of connections) {
+    const token = Deno.env.get(connection.secretName);
+    if (!token) {
+      summaries.push(`${connection.label}: no secret named ${connection.secretName}`);
+      await store.updateConnection(connection.id, { status: "failing" });
+      console.log(`engine-tick: ${connection.label} skipped, secret ${connection.secretName} not set`);
+      continue;
+    }
+    const adapter = adapterFor(connection, token);
+    if (!adapter) {
+      summaries.push(`${connection.label}: unknown provider ${connection.provider}`);
+      continue;
+    }
+    const result = await syncProject({ connection, adapter, store, quietAfterDays, now });
+    const line = `${connection.label}: ${result.status} discovered=${result.discovered} archived=${result.archived} detailed=${result.detailed} quiet=${result.skippedQuiet} events=${result.eventsInserted}` + (result.error ? ` error="${result.error}"` : "") + (result.warnings.length > 0 ? ` warnings=${result.warnings.length}` : "");
+    summaries.push(line);
+    console.log(`engine-tick: ${line}`);
+    for (const warning of result.warnings) {
+      console.log(`engine-tick:   ${connection.label} warning: ${warning}`);
+    }
+  }
+  const healthLines = await recomputeHealth(store, connections, now);
+  for (const line of healthLines) console.log(`engine-tick: ${line}`);
+  const ms = Date.now() - started;
+  console.log(`engine-tick: done in ${ms}ms across ${connections.length} connection(s)`);
+  return json(200, {
+    ok: true,
+    ms,
+    connections: summaries,
+    projects: healthLines
+  });
+});
+async function recomputeHealth(store, connections, now) {
+  const lines = [];
+  let projects = [];
+  try {
+    projects = await store.listProjects();
+  } catch (error) {
+    lines.push(`health: could not list projects: ${messageOf2(error)}`);
+    return lines;
+  }
+  for (const project of projects) {
+    try {
+      const resources = await store.listResourcesForProject(project.id);
+      const events = await store.listRecentEventsForProject(
+        project.id,
+        RECENT_EVENTS_PER_PROJECT
+      );
+      const used = new Set(resources.map((r) => r.connectionId));
+      const relevant = connections.filter((c) => used.has(c.id));
+      const result = await computeHealth({
+        project,
+        resources,
+        events,
+        connections: relevant,
+        store,
+        now
+      });
+      lines.push(
+        `health: ${project.name} = ${result.health}` + (result.changed ? " (changed)" : "") + (result.reason ? ` \u2014 ${result.reason}` : "")
+      );
+    } catch (error) {
+      lines.push(`health: ${project.name} failed: ${messageOf2(error)}`);
+    }
+  }
+  return lines;
+}
+function adapterFor(connection, token) {
+  switch (connection.provider) {
+    case "github":
+      return new GitHubAdapter({ token });
+    case "vercel":
+      return new VercelAdapter({ token });
+    case "supabase":
+      return new SupabaseAdapter({ token });
+    default:
+      return null;
+  }
+}
+async function secretMatches(url, serviceKey, presented) {
+  if (presented.length === 0) return false;
+  try {
+    const response = await fetch(`${url}/rest/v1/rpc/engine_tick_secret_matches`, {
+      method: "POST",
+      headers: {
+        apikey: serviceKey,
+        authorization: `Bearer ${serviceKey}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ candidate: presented })
+    });
+    if (!response.ok) return false;
+    return await response.json() === true;
+  } catch {
+    return false;
+  }
+}
+function messageOf2(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function json(status, body) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" }
+  });
+}

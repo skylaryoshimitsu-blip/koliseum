@@ -1,7 +1,8 @@
 /** Background jobs. Web-standard APIs only; safe to run on edge runtimes. */
 
-export { syncProject } from "./sync-project.js";
-export type { SyncProjectInput, SyncProjectResult } from "./sync-project.js";
+export { syncProject, shouldDetail } from "./sync-project.ts";
+export type { ProviderAdapter } from "./sync-project.ts";
+export type { SyncProjectInput, SyncProjectResult } from "./sync-project.ts";
 
-export { computeHealth } from "./compute-health.js";
-export type { ComputeHealthInput, ComputeHealthResult } from "./compute-health.js";
+export { computeHealth, decide as decideHealth } from "./compute-health.ts";
+export type { ComputeHealthInput, ComputeHealthResult } from "./compute-health.ts";

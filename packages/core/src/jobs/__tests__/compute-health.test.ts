@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import { computeHealth, decide } from "../compute-health.ts";
+import { connection, event, FakeStore, resource } from "./fake-store.ts";
+import type { Project } from "../../types.ts";
+
+const NOW = new Date("2026-12-22T12:00:00Z");
+
+function project(over: Partial<Project> = {}): Project {
+  return {
+    id: "p1", name: "Koliseum", kind: "zenyra", clientName: null,
+    health: "healthy", healthReason: null, pinned: false, ...over,
+  };
+}
+
+const deployOk = event({
+  source: "vercel", type: "deployment.ready", severity: "info",
+  title: "web production deploy ready", externalId: "v1",
+  occurredAt: "2026-12-22T11:00:00Z", payload: { project: "web" },
+});
+
+const deployFailed = event({
+  source: "vercel", type: "deployment.error", severity: "critical",
+  title: "web production deploy failed", externalId: "v2",
+  occurredAt: "2026-12-22T11:30:00Z",
+  payload: { project: "web", error: "BUILD_FAILED: exited with 1" },
+});
+
+const ciFailed = event({
+  source: "github", type: "ci.result", severity: "critical",
+  title: "owner/repo: CI failure", externalId: "g1",
+  occurredAt: "2026-12-22T10:00:00Z", payload: {},
+});
+
+const advisorWarn = event({
+  source: "supabase", type: "advisor.security", severity: "warning",
+  title: "koliseum: RLS disabled in public", externalId: "s1",
+  occurredAt: "2026-12-22T09:00:00Z", payload: {},
+});
+
+describe("computeHealth — the rules in item 8", () => {
+  it("is failing when the latest deploy failed", () => {
+    const v = decide([resource()], [deployFailed], [connection({ status: "ok" })]);
+    expect(v.health).toBe("failing");
+    expect(v.reason).toContain("Latest deploy failed");
+    expect(v.reason).toContain("BUILD_FAILED");
+  });
+
+  it("is failing when CI on the default branch failed", () => {
+    const v = decide([resource()], [ciFailed], [connection({ status: "ok" })]);
+    expect(v.health).toBe("failing");
+    expect(v.reason).toContain("CI failed");
+  });
+
+  it("is warning on an open advisor warning", () => {
+    const v = decide([resource()], [advisorWarn], [connection({ status: "ok" })]);
+    expect(v.health).toBe("warning");
+    expect(v.reason).toContain("RLS disabled");
+  });
+
+  it("is warning when a connection is failing", () => {
+    const v = decide([resource()], [deployOk], [connection({ status: "failing", label: "Golden Vercel" })]);
+    expect(v.health).toBe("warning");
+    expect(v.reason).toContain("Golden Vercel (failing)");
+  });
+
+  it("is warning when a connection is expired", () => {
+    const v = decide([resource()], [], [connection({ status: "expired", label: "Golden GitHub" })]);
+    expect(v.health).toBe("warning");
+    expect(v.reason).toContain("expired");
+  });
+
+  it("is healthy otherwise", () => {
+    const v = decide([resource()], [deployOk], [connection({ status: "ok" })]);
+    expect(v.health).toBe("healthy");
+    expect(v.reason).toBeNull();
+  });
+
+  it("is healthy for a project with nothing in it yet", () => {
+    expect(decide([], [], [])).toEqual({ health: "healthy", reason: null });
+  });
+
+  it("prefers failing over warning when both apply", () => {
+    const v = decide([resource()], [deployFailed, advisorWarn], [connection({ status: "failing" })]);
+    expect(v.health).toBe("failing");
+  });
+
+  it("uses the newest deploy, so an older failure does not outvote a later success", () => {
+    const olderFailure = { ...deployFailed, occurredAt: "2026-12-22T08:00:00Z" };
+    const newerSuccess = { ...deployOk, occurredAt: "2026-12-22T11:45:00Z" };
+    const v = decide([resource()], [olderFailure, newerSuccess], [connection({ status: "ok" })]);
+    expect(v.health).toBe("healthy");
+  });
+});
+
+describe("computeHealth — writing to the project", () => {
+  it("writes health and reason when they change", async () => {
+    const store = new FakeStore();
+    const p = project();
+    store.projects.push(p);
+
+    const result = await computeHealth({
+      project: p, resources: [resource()], events: [deployFailed],
+      connections: [connection({ status: "ok" })], store, now: NOW,
+    });
+
+    expect(result.changed).toBe(true);
+    expect(result.health).toBe("failing");
+    expect(store.healthWrites).toHaveLength(1);
+    expect(store.healthWrites[0]).toMatchObject({ projectId: "p1", health: "failing" });
+  });
+
+  it("writes nothing when the verdict is unchanged", async () => {
+    const store = new FakeStore();
+    const p = project({ health: "healthy", healthReason: null });
+    store.projects.push(p);
+
+    const result = await computeHealth({
+      project: p, resources: [resource()], events: [deployOk],
+      connections: [connection({ status: "ok" })], store, now: NOW,
+    });
+
+    expect(result.changed).toBe(false);
+    expect(store.healthWrites).toHaveLength(0);
+  });
+});
