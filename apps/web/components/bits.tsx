@@ -1,6 +1,7 @@
 /** Small shared pieces, so colour and wording stay consistent across sections. */
 
-import type { Health, Provider, Severity } from "@koliseum/core";
+import Link from "next/link";
+import type { Health, Provider, RunStatus, RunView, Severity } from "@koliseum/core";
 
 export const HEALTH_COLOUR: Record<Health, string> = {
   healthy: "text-good",
@@ -101,5 +102,83 @@ export function Placeholder({ title, note }: { title: string; note: string }) {
       <h2 className="m-0 text-[15px] font-semibold text-muted">{title}</h2>
       <p className="mt-1.5 mb-0 text-[12px] text-faint">{note}</p>
     </section>
+  );
+}
+
+const RUN_STATUS_LABEL: Record<RunStatus, string> = {
+  running: "Running",
+  succeeded: "Succeeded",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+const RUN_STATUS_TONE: Record<RunStatus, string> = {
+  running: "bg-accent animate-pulse",
+  succeeded: "bg-good",
+  failed: "bg-bad",
+  cancelled: "bg-faint",
+};
+
+/** A small status light for a run; the label travels with it for screen readers. */
+export function RunStatusDot({ status }: { status: RunStatus }) {
+  return (
+    <span
+      className={`mt-1.5 h-2 w-2 flex-none rounded-full ${RUN_STATUS_TONE[status]}`}
+      role="img"
+      aria-label={RUN_STATUS_LABEL[status]}
+      title={RUN_STATUS_LABEL[status]}
+    />
+  );
+}
+
+/**
+ * A list of agent runs, newest first. Shared by Home (showProject, so each run
+ * links to the project its repo is grouped into) and a project page (where the
+ * project is already known, so the label is left off).
+ */
+export function RunList(
+  { runs, now, showProject = true }: { runs: RunView[]; now: Date; showProject?: boolean },
+) {
+  if (runs.length === 0) {
+    return (
+      <p className="m-0 text-[13px] text-muted">
+        No runs yet. They appear here as agent-kit sessions work in your repos.
+      </p>
+    );
+  }
+  return (
+    <ul className="m-0 flex list-none flex-col p-0">
+      {runs.map(({ run, project }) => (
+        <li key={run.id} className="flex gap-3 border-b border-line py-2.5 last:border-b-0">
+          <RunStatusDot status={run.status} />
+          <span className="min-w-0 flex-1 text-[13px]">
+            <span className="flex flex-wrap items-baseline gap-x-2">
+              <span className="font-medium">{run.repo ?? "unknown repo"}</span>
+              {showProject
+                ? (project ? (
+                    <Link href={`/projects/${project.id}`} className="text-[11px] text-accent">
+                      {project.name}
+                    </Link>
+                  ) : (
+                    <span className="text-[11px] text-faint">unfiled</span>
+                  ))
+                : null}
+              <span className="text-[11px] text-faint">{sinceWords(run.startedAt, now)}</span>
+            </span>
+            <span className="text-[12px] text-muted">
+              {run.branch ? <span className="font-mono text-[11px]">{run.branch}</span> : null}
+              {run.branch ? " · " : ""}
+              {run.commits} commit{run.commits === 1 ? "" : "s"}
+              {" · "}
+              {run.pushes} push{run.pushes === 1 ? "" : "es"}
+              {run.pullRequests.length > 0
+                ? ` · ${run.pullRequests.length} PR${run.pullRequests.length === 1 ? "" : "s"}`
+                : ""}
+              {run.summary ? <span className="block text-faint">{run.summary}</span> : null}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

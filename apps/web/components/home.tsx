@@ -12,14 +12,14 @@ import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  connectionFlags, filterProjects, freshness, projectCards, search,
+  connectionFlags, filterProjects, freshness, projectCards, recentRuns, search,
   unassignedByProvider, STALE_AFTER_MINUTES,
-  type OwnerFilter,
+  type OwnerFilter, type RunView,
 } from "@koliseum/core";
 import { createClient } from "@/lib/supabase/client.ts";
-import { FEED_SIZE, type HomeData } from "@/lib/shapes.ts";
+import { FEED_SIZE, RUNS_LIMIT, type HomeData } from "@/lib/shapes.ts";
 import {
-  HealthDot, Panel, Placeholder, PROVIDER_LABEL, SeverityDot,
+  HealthDot, Panel, Placeholder, PROVIDER_LABEL, RunList, SeverityDot,
   clockWords, sinceWords,
 } from "./bits.tsx";
 import { UnassignedTray } from "./unassigned-tray.tsx";
@@ -48,6 +48,8 @@ export function Home({ data, now, email }: {
         () => router.refresh())
       .on("postgres_changes", { event: "*", schema: "public", table: "projects" },
         () => router.refresh())
+      .on("postgres_changes", { event: "*", schema: "public", table: "runs" },
+        () => router.refresh())
       .subscribe();
     return () => {
       void supabase.removeChannel(channel);
@@ -65,6 +67,10 @@ export function Home({ data, now, email }: {
   const groups = useMemo(() => unassignedByProvider(data.resources), [data.resources]);
   const flags = useMemo(() => connectionFlags(data.connections, at), [data.connections, at]);
   const fresh = useMemo(() => freshness(data.syncStates, at), [data.syncStates, at]);
+  const runs = useMemo(
+    () => recentRuns(data.runs, data.resources, data.projects, RUNS_LIMIT),
+    [data.runs, data.resources, data.projects],
+  );
   const hits = useMemo(
     () => search(query, data.projects, data.resources, data.events),
     [query, data],
@@ -168,6 +174,7 @@ export function Home({ data, now, email }: {
             <ActivityFeed events={data.events.slice(0, FEED_SIZE)} at={at} />
             <div className="flex flex-col gap-4">
               <ConnectionsStrip flags={flags} at={at} />
+              <AgentRuns runs={runs} at={at} />
               <Placeholder title="Waiting on you" note="Approvals arrive in a later phase." />
               <Placeholder title="Today" note="Tasks arrive in a later phase." />
               <Placeholder title="AI spend" note="Spend tracking arrives in a later phase." />
@@ -285,6 +292,17 @@ function Filters({ owner, onOwner, client, onClient, clients }: {
         </>
       ) : null}
     </div>
+  );
+}
+
+function AgentRuns({ runs, at }: { runs: RunView[]; at: Date }) {
+  return (
+    <Panel
+      title="Agent runs"
+      action={<span className="text-[12px] text-faint">last {RUNS_LIMIT}</span>}
+    >
+      <RunList runs={runs} now={at} />
+    </Panel>
   );
 }
 

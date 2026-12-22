@@ -7,7 +7,7 @@
  */
 
 import type {
-  Connection, Project, Provider, Resource, SyncState,
+  Connection, Project, Provider, Resource, Run, SyncState,
 } from "../types.ts";
 import type { StoredEvent } from "../store/rows.ts";
 
@@ -215,6 +215,65 @@ export function search(
     events: hitEvents,
     total: hitProjects.length + hitResources.length + hitEvents.length,
   };
+}
+
+/** A run with the project it belongs to resolved, or null when unfiled. */
+export interface RunView {
+  run: Run;
+  project: Project | null;
+}
+
+/**
+ * The project a run belongs to, worked out at read time.
+ *
+ * A run records the repo it ran in, not a project id. We match that repo to a
+ * resource (a GitHub repo's resource name is "owner/repo") and read the
+ * project that resource is grouped into. So nothing is stored on the run, and
+ * grouping a repo later files all of its past runs at once, with no backfill.
+ * A run whose repo matches no grouped resource is unfiled (project null).
+ */
+export function projectForRun(
+  run: Run,
+  resources: Resource[],
+  projectsById: Map<string, Project>,
+): Project | null {
+  if (run.repo === null) return null;
+  const match = resources.find(
+    (r) => r.name === run.repo && r.projectId !== null,
+  );
+  if (match === undefined || match.projectId === null) return null;
+  return projectsById.get(match.projectId) ?? null;
+}
+
+function byProjectId(projects: Project[]): Map<string, Project> {
+  return new Map(projects.map((p) => [p.id, p]));
+}
+
+/** The most recent runs, newest first, each linked to its project. */
+export function recentRuns(
+  runs: Run[],
+  resources: Resource[],
+  projects: Project[],
+  limit: number,
+): RunView[] {
+  const index = byProjectId(projects);
+  return [...runs]
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+    .slice(0, limit)
+    .map((run) => ({ run, project: projectForRun(run, resources, index) }));
+}
+
+/** Runs that belong to one project, newest first. */
+export function runsForProject(
+  projectId: string,
+  runs: Run[],
+  resources: Resource[],
+  projects: Project[],
+): Run[] {
+  const index = byProjectId(projects);
+  return runs
+    .filter((run) => projectForRun(run, resources, index)?.id === projectId)
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }
 
 export type OwnerFilter = "all" | "mine" | "clients";

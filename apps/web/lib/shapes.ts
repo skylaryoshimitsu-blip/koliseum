@@ -6,10 +6,13 @@
  * into the browser bundle and fail the build.
  */
 
-import type { Connection, Project, Resource, StoredEvent, SyncState } from "@koliseum/core";
+import type { Connection, Project, Resource, Run, StoredEvent, SyncState } from "@koliseum/core";
 
 /** How many events the feed shows. */
 export const FEED_SIZE = 50;
+
+/** How many recent agent runs Home shows. */
+export const RUNS_LIMIT = 25;
 
 /**
  * How many recent events to load. The feed shows FEED_SIZE; the rest are what
@@ -26,10 +29,13 @@ export interface HomeData {
   events: StoredEvent[];
   connections: Connection[];
   syncStates: SyncState[];
+  runs: Run[];
 }
 
 export interface ProjectDetail {
   project: Project | null;
   resources: Resource[];
   events: StoredEvent[];
+  /** Every run, linked to this project at read time by repo. */
+  runs: Run[];
 }
