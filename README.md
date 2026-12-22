@@ -70,6 +70,10 @@ Both are **already applied** to the hosted database and already recorded in its
 migration history. Do not re-apply them and do not run `supabase db push`
 against this project to get them in.
 
+The filenames carry the versions the hosted database recorded, so local and
+remote agree and `supabase db push` is a no-op. `supabase migration repair` is
+not needed — the history already lists both.
+
 Tables: `projects`, `connections`, `resources`, `events`, `sync_state`,
 `settings` — all with row level security enabled.
 
