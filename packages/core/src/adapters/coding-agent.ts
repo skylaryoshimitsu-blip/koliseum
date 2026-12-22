@@ -5,7 +5,7 @@
  * Interface only.
  */
 
-import type { Timestamp } from "../types.js";
+import type { Timestamp } from "../types.ts";
 
 export type AgentRunStatus =
   | "queued"

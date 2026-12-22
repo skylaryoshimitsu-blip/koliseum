@@ -13,7 +13,7 @@ import type {
   Event,
   Health,
   Timestamp,
-} from "../types.js";
+} from "../types.ts";
 
 export interface ComputeHealthInput {
   projectId: string;

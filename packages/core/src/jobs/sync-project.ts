@@ -8,10 +8,10 @@
  * crypto.subtle). No Node-only modules — this runs on edge/serverless.
  */
 
-import type { CodeHostingAdapter } from "../adapters/code-hosting.js";
-import type { DatabaseHostAdapter } from "../adapters/database-host.js";
-import type { DeployHostingAdapter } from "../adapters/deploy-hosting.js";
-import type { Provider, SyncCursor } from "../types.js";
+import type { CodeHostingAdapter } from "../adapters/code-hosting.ts";
+import type { DatabaseHostAdapter } from "../adapters/database-host.ts";
+import type { DeployHostingAdapter } from "../adapters/deploy-hosting.ts";
+import type { Provider, SyncCursor } from "../types.ts";
 
 export interface SyncProjectInput {
   connectionId: string;

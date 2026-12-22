@@ -6,7 +6,7 @@
  * Interface only.
  */
 
-import type { Event, Resource, SyncCursor, Timestamp } from "../types.js";
+import type { Event, Resource, SyncCursor, Timestamp } from "../types.ts";
 
 export type DatabaseStatus =
   | "active_healthy"
