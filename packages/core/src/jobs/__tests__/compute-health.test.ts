@@ -28,7 +28,7 @@ const deployFailed = event({
 const ciFailed = event({
   source: "github", type: "ci.result", severity: "critical",
   title: "owner/repo: CI failure", externalId: "g1",
-  occurredAt: "2026-12-22T10:00:00Z", payload: {},
+  occurredAt: "2026-12-22T10:00:00Z", payload: { repo: "owner/repo", sha: "head1" },
 });
 
 const advisorWarn = event({
@@ -49,6 +49,43 @@ describe("computeHealth — the rules in item 8", () => {
     const v = decide([resource()], [ciFailed], [connection({ status: "ok" })]);
     expect(v.health).toBe("failing");
     expect(v.reason).toContain("CI failed");
+  });
+
+  it("ignores a CI failure on an older commit once the latest commit is clean", () => {
+    // A stale failure (old sha) must not outweigh the current commit, whose
+    // only check passed — the case a deleted check context leaves behind.
+    const staleFailure = event({
+      source: "github", type: "ci.result", severity: "critical",
+      title: "owner/repo: Vercel – old failure", externalId: "old",
+      occurredAt: "2026-12-22T09:00:00Z", payload: { repo: "owner/repo", sha: "old" },
+    });
+    const currentHead = event({
+      source: "github", type: "commit.head", severity: "info",
+      title: "owner/repo: latest", externalId: "head",
+      occurredAt: "2026-12-22T11:00:00Z", payload: { repo: "owner/repo", sha: "new" },
+    });
+    const currentPass = event({
+      source: "github", type: "ci.result", severity: "info",
+      title: "owner/repo: Vercel success", externalId: "pass",
+      occurredAt: "2026-12-22T11:00:00Z", payload: { repo: "owner/repo", sha: "new" },
+    });
+    const v = decide([resource()], [staleFailure, currentHead, currentPass], [connection({ status: "ok" })]);
+    expect(v.health).toBe("healthy");
+  });
+
+  it("is failing when a check on the latest commit failed", () => {
+    const head = event({
+      source: "github", type: "commit.head", severity: "info",
+      title: "owner/repo: latest", externalId: "head",
+      occurredAt: "2026-12-22T11:00:00Z", payload: { repo: "owner/repo", sha: "new" },
+    });
+    const failingNow = event({
+      source: "github", type: "ci.result", severity: "critical",
+      title: "owner/repo: CI failure", externalId: "fail",
+      occurredAt: "2026-12-22T11:00:00Z", payload: { repo: "owner/repo", sha: "new" },
+    });
+    const v = decide([resource()], [head, failingNow], [connection({ status: "ok" })]);
+    expect(v.health).toBe("failing");
   });
 
   it("is warning on an open advisor warning", () => {

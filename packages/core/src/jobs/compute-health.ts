@@ -95,8 +95,24 @@ export function decide(
     }
   }
 
+  // CI counts only on each repo's latest commit, the same way deploys count
+  // only the latest deploy. A critical check on an older commit — or one left
+  // behind by a check context that no longer runs — must not hold a project
+  // red after the current commit is green. `ordered` is newest first, so the
+  // first event carrying a sha for a repo is that repo's current HEAD.
+  const latestShaByRepo = new Map<string, string>();
+  for (const event of ordered) {
+    const repo = String(event.payload["repo"] ?? "");
+    const sha = event.payload["sha"];
+    if (repo.length > 0 && typeof sha === "string" && sha.length > 0 && !latestShaByRepo.has(repo)) {
+      latestShaByRepo.set(repo, sha);
+    }
+  }
   const ciFailure = ordered.find(
-    (e) => e.type === "ci.result" && e.severity === "critical",
+    (e) =>
+      e.type === "ci.result" &&
+      e.severity === "critical" &&
+      e.payload["sha"] === latestShaByRepo.get(String(e.payload["repo"] ?? "")),
   );
   if (ciFailure) {
     return { health: "failing", reason: `CI failed: ${ciFailure.title}` };

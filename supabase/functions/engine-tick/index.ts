@@ -965,8 +965,16 @@ function decide(resources, events, connections) {
       };
     }
   }
+  const latestShaByRepo = /* @__PURE__ */ new Map();
+  for (const event of ordered) {
+    const repo = String(event.payload["repo"] ?? "");
+    const sha = event.payload["sha"];
+    if (repo.length > 0 && typeof sha === "string" && sha.length > 0 && !latestShaByRepo.has(repo)) {
+      latestShaByRepo.set(repo, sha);
+    }
+  }
   const ciFailure = ordered.find(
-    (e) => e.type === "ci.result" && e.severity === "critical"
+    (e) => e.type === "ci.result" && e.severity === "critical" && e.payload["sha"] === latestShaByRepo.get(String(e.payload["repo"] ?? ""))
   );
   if (ciFailure) {
     return { health: "failing", reason: `CI failed: ${ciFailure.title}` };
