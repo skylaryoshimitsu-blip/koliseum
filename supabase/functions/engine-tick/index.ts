@@ -804,6 +804,17 @@ var PostgrestStore = class {
     );
     return rows.map(toEvent);
   }
+  async markStaleRuns(cutoff) {
+    const { rows } = await this.#request(
+      `/runs?status=eq.running&last_seen_at=lt.${encodeURIComponent(cutoff)}&select=id`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status: "stale" }),
+        prefer: "return=representation"
+      }
+    );
+    return rows.length;
+  }
   async setProjectHealth(projectId, health, reason) {
     await this.#request(`/projects?id=eq.${encodeURIComponent(projectId)}`, {
       method: "PATCH",
@@ -930,6 +941,13 @@ async function safe(fn, fallback) {
   }
 }
 
+// ../../packages/core/src/jobs/check-runs.ts
+var RUN_STALE_AFTER_MINUTES = 120;
+async function checkRuns({ store, now }) {
+  const cutoff = new Date(now.getTime() - RUN_STALE_AFTER_MINUTES * 6e4);
+  return store.markStaleRuns(cutoff.toISOString());
+}
+
 // ../../packages/core/src/jobs/compute-health.ts
 async function computeHealth(input) {
   const { project, resources, events, connections, store } = input;
@@ -1044,13 +1062,21 @@ Deno.serve(async (req) => {
   }
   const healthLines = await recomputeHealth(store, connections, now);
   for (const line of healthLines) console.log(`engine-tick: ${line}`);
+  let staleRuns;
+  try {
+    staleRuns = await checkRuns({ store, now });
+  } catch (error) {
+    staleRuns = `failed: ${messageOf2(error)}`;
+  }
+  console.log(`engine-tick: runs marked stale: ${staleRuns}`);
   const ms = Date.now() - started;
   console.log(`engine-tick: done in ${ms}ms across ${connections.length} connection(s)`);
   return json(200, {
     ok: true,
     ms,
     connections: summaries,
-    projects: healthLines
+    projects: healthLines,
+    staleRuns
   });
 });
 async function recomputeHealth(store, connections, now) {

@@ -224,6 +224,18 @@ export class PostgrestStore implements Store {
     return rows.map(toEvent);
   }
 
+  async markStaleRuns(cutoff: Timestamp): Promise<number> {
+    const { rows } = await this.#request<{ id: string }>(
+      `/runs?status=eq.running&last_seen_at=lt.${encodeURIComponent(cutoff)}&select=id`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status: "stale" }),
+        prefer: "return=representation",
+      },
+    );
+    return rows.length;
+  }
+
   async setProjectHealth(
     projectId: string,
     health: Health,

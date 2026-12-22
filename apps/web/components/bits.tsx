@@ -110,6 +110,7 @@ const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   succeeded: "Succeeded",
   failed: "Failed",
   cancelled: "Cancelled",
+  stale: "Stale",
 };
 
 const RUN_STATUS_TONE: Record<RunStatus, string> = {
@@ -117,6 +118,7 @@ const RUN_STATUS_TONE: Record<RunStatus, string> = {
   succeeded: "bg-good",
   failed: "bg-bad",
   cancelled: "bg-faint",
+  stale: "bg-warn",
 };
 
 /** A small status light for a run; the label travels with it for screen readers. */
@@ -164,6 +166,11 @@ export function RunList(
                   ))
                 : null}
               <span className="text-[11px] text-faint">{sinceWords(run.startedAt, now)}</span>
+              {run.status === "stale" ? (
+                <span className="text-[11px] text-warn">
+                  Stale · last update {sinceWords(run.lastSeenAt, now)}
+                </span>
+              ) : null}
             </span>
             <span className="text-[12px] text-muted">
               {run.branch ? <span className="font-mono text-[11px]">{run.branch}</span> : null}
@@ -174,7 +181,7 @@ export function RunList(
               {run.pullRequests.length > 0
                 ? ` · ${run.pullRequests.length} PR${run.pullRequests.length === 1 ? "" : "s"}`
                 : ""}
-              {run.summary ? <span className="block text-faint">{run.summary}</span> : null}
+              {run.summary ? <span className="block whitespace-pre-line text-faint">{run.summary}</span> : null}
             </span>
           </span>
         </li>
