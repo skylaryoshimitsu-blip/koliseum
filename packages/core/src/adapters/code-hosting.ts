@@ -6,7 +6,7 @@
  * Interface only.
  */
 
-import type { Event, Resource, SyncCursor, Timestamp } from "../types.ts";
+import type { Event, Resource, Timestamp } from "../types.ts";
 
 export type CheckConclusion =
   | "success"
@@ -49,11 +49,12 @@ export interface CodeHostingAdapter {
   listRepositories(signal?: AbortSignal): Promise<Repository[]>;
   listOpenPullRequests(repo: string, signal?: AbortSignal): Promise<PullRequestSummary[]>;
   listChecks(repo: string, ref: string, signal?: AbortSignal): Promise<CheckSummary[]>;
-  /** Normalised activity since `cursor`, for the `events` table. */
-  pullEvents(
-    cursor: SyncCursor,
-    signal?: AbortSignal,
-  ): Promise<{ events: Event[]; cursor: SyncCursor }>;
+  /**
+   * Events for ONE resource. The job decides which resources to call this for,
+   * so that quiet resources can be detailed once a day instead of every run
+   * (settings.quiet_after_days).
+   */
+  collectEvents(resource: Resource, signal?: AbortSignal): Promise<Event[]>;
   /** Shape repositories as `resources` rows. */
   toResources(repositories: Repository[], connectionId: string): Resource[];
 }
