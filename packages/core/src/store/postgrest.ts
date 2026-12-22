@@ -88,13 +88,13 @@ export class PostgrestStore implements Store {
 
   async upsertResources(rows: Resource[]): Promise<Resource[]> {
     if (rows.length === 0) return [];
+    // `hidden` is the owner's choice, so it is never sent: a sync would undo it.
     const body = rows.map((r) => ({
       connection_id: r.connectionId,
       provider: r.provider,
       external_id: r.externalId,
       name: r.name,
       url: r.url,
-      hidden: r.hidden,
       archived: r.archived,
       last_activity_at: r.lastActivityAt,
     }));
@@ -222,6 +222,18 @@ export class PostgrestStore implements Store {
         `&order=occurred_at.desc&limit=${limit}`,
     );
     return rows.map(toEvent);
+  }
+
+  async markStaleRuns(cutoff: Timestamp): Promise<number> {
+    const { rows } = await this.#request<{ id: string }>(
+      `/runs?status=eq.running&last_seen_at=lt.${encodeURIComponent(cutoff)}&select=id`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status: "stale" }),
+        prefer: "return=representation",
+      },
+    );
+    return rows.length;
   }
 
   async setProjectHealth(

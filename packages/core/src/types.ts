@@ -92,15 +92,15 @@ export interface Project {
   pinned: boolean;
 }
 
-/** How a run ended, or that it is still going. */
-export type RunStatus = "running" | "succeeded" | "failed" | "cancelled";
+/** How a run ended, that it is still going, or that it went quiet ("stale"). */
+export type RunStatus = "running" | "succeeded" | "failed" | "cancelled" | "stale";
 
 /**
  * A row of `public.runs`: one agent-kit session (later, an automation run).
  *
- * `projectId` is left null on purpose. A run is tied to a project at read time
- * by matching its `repo` to a resource, so grouping a repo later files its past
- * runs with no backfill. See `runsForProject` and `recentRuns` in the view.
+ * `projectId` follows the project its `repo` is grouped into: the ingest
+ * function sets it on every post, and a database trigger refiles past runs when
+ * the repo is regrouped. The dashboard still matches by repo at read time.
  */
 export interface Run {
   id: string;
@@ -120,6 +120,8 @@ export interface Run {
   costUsd: number | null;
   startedAt: Timestamp;
   finishedAt: Timestamp | null;
+  /** The last time the session reported in. */
+  lastSeenAt: Timestamp;
 }
 
 /** The kind of gate an approval represents. */
@@ -175,6 +177,8 @@ export interface Store {
   listProjects(): Promise<Project[]>;
   listResourcesForProject(projectId: string): Promise<Resource[]>;
   listRecentEventsForProject(projectId: string, limit: number): Promise<Event[]>;
+  /** Mark running runs last seen before `cutoff` as stale. Returns how many. */
+  markStaleRuns(cutoff: Timestamp): Promise<number>;
   setProjectHealth(
     projectId: string,
     health: Health,

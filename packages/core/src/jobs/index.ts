@@ -4,5 +4,8 @@ export { syncProject, shouldDetail } from "./sync-project.ts";
 export type { ProviderAdapter } from "./sync-project.ts";
 export type { SyncProjectInput, SyncProjectResult } from "./sync-project.ts";
 
+export { checkRuns, RUN_STALE_AFTER_MINUTES } from "./check-runs.ts";
+export type { CheckRunsInput } from "./check-runs.ts";
+
 export { computeHealth, decide as decideHealth } from "./compute-health.ts";
 export type { ComputeHealthInput, ComputeHealthResult } from "./compute-health.ts";

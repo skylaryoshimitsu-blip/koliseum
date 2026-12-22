@@ -90,6 +90,7 @@ export class FakeStore implements Store {
     return this.resources.filter((r) => r.projectId === projectId);
   }
   async listRecentEventsForProject() { return []; }
+  async markStaleRuns() { return 0; }
   async setProjectHealth(projectId: string, health: Health, reason: string | null) {
     this.healthWrites.push({ projectId, health, reason });
     const p = this.projects.find((x) => x.id === projectId);

@@ -86,6 +86,7 @@ export interface RunRow {
   cost_usd: number | null;
   started_at: string;
   finished_at: string | null;
+  last_seen_at: string;
 }
 
 export const toConnection = (r: ConnectionRow): Connection => ({
@@ -161,6 +162,7 @@ export const toRun = (r: RunRow): Run => ({
   costUsd: r.cost_usd,
   startedAt: r.started_at,
   finishedAt: r.finished_at,
+  lastSeenAt: r.last_seen_at,
 });
 
 

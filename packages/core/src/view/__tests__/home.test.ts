@@ -40,7 +40,8 @@ const run = (o: Partial<Run> = {}): Run => ({
   status: "succeeded", source: "agent-kit", claudeSessionId: "s1",
   repo: "owner/repo", branch: "main", headSha: null, commits: 0, pushes: 0,
   pullRequests: [], summary: null, costUsd: null,
-  startedAt: NOW.toISOString(), finishedAt: null, ...o,
+  startedAt: NOW.toISOString(), finishedAt: null,
+  lastSeenAt: NOW.toISOString(), ...o,
 });
 
 describe("unassignedByProvider", () => {

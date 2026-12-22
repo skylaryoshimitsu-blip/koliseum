@@ -17,7 +17,7 @@ import {
   VercelAdapter,
 } from "../../../packages/core/src/adapters/impl/index.ts";
 import { PostgrestStore } from "../../../packages/core/src/store/postgrest.ts";
-import { computeHealth, syncProject } from "../../../packages/core/src/jobs/index.ts";
+import { checkRuns, computeHealth, syncProject } from "../../../packages/core/src/jobs/index.ts";
 import type {
   Connection,
   Store,
@@ -94,6 +94,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const healthLines = await recomputeHealth(store, connections, now);
   for (const line of healthLines) console.log(`engine-tick: ${line}`);
 
+  // 5. Flag runs whose session went quiet. A failure here never fails the tick.
+  let staleRuns: number | string;
+  try {
+    staleRuns = await checkRuns({ store, now });
+  } catch (error) {
+    staleRuns = `failed: ${messageOf(error)}`;
+  }
+  console.log(`engine-tick: runs marked stale: ${staleRuns}`);
+
   const ms = Date.now() - started;
   console.log(`engine-tick: done in ${ms}ms across ${connections.length} connection(s)`);
 
@@ -102,6 +111,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     ms,
     connections: summaries,
     projects: healthLines,
+    staleRuns,
   });
 });
 

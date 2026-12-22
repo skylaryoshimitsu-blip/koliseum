@@ -4,9 +4,9 @@
  * agent-kit's hooks POST here when a session starts, commits/pushes/opens a PR,
  * and ends. Each session+repo is one row in public.runs, upserted on
  * (claude_session_id, repo), so repeated posts during a session update one run
- * rather than piling up. A run is never tied to a project here: the dashboard
- * links it to one at read time by matching its repo, so grouping a repo later
- * files its past runs with no backfill.
+ * rather than piling up. Every post refreshes last_seen_at, which the engine
+ * uses to spot sessions that vanished, and files the run under the project its
+ * repo is grouped into (a database trigger refiles it if the repo moves).
  *
  * It also handles approval gates (action "gate"/"gate_status"): a gate attaches
  * to the asking session's open run and waits for the owner to decide it.
@@ -178,6 +178,42 @@ async function readGateStatus(
   return json(200, { ok: true, action: "gate_status", ...rows[0] });
 }
 
+/** The project a repo is grouped into, or null when it isn't (or can't be read). */
+async function projectForRepo(
+  url: string,
+  serviceKey: string,
+  repo: string,
+): Promise<string | null> {
+  const q = new URLSearchParams({
+    provider: "eq.github",
+    name: `eq.${repo}`,
+    project_id: "not.is.null",
+    select: "project_id",
+    limit: "1",
+  });
+  try {
+    const found = await fetch(`${url}/rest/v1/resources?${q.toString()}`, {
+      headers: restHeaders(serviceKey),
+    });
+    if (!found.ok) return null;
+    const rows = (await found.json()) as Array<{ project_id: string }>;
+    return rows[0]?.project_id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** A stale run whose session has reported in again is running after all. */
+async function reviveIfStale(url: string, serviceKey: string, runId: string): Promise<boolean> {
+  const response = await fetch(`${url}/rest/v1/runs?id=eq.${runId}&status=eq.stale`, {
+    method: "PATCH",
+    headers: restHeaders(serviceKey, "return=minimal"),
+    body: JSON.stringify({ status: "running", finished_at: null }),
+  });
+  if (!response.ok) console.log(`agent-ingest: revive failed ${response.status}`);
+  return response.ok;
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== "POST") {
     return json(405, { ok: false, error: "POST only" });
@@ -230,7 +266,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     claude_session_id: sessionId,
     repo,
     source: "agent-kit",
+    last_seen_at: new Date().toISOString(),
   };
+  const projectId = await projectForRepo(url, serviceKey, repo);
+  if (projectId !== null) row["project_id"] = projectId;
 
   const branch = body["branch"];
   if (typeof branch === "string" && branch.length > 0) row["branch"] = branch;
@@ -250,6 +289,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   if (action === "open") {
     row["status"] = "running";
+    row["finished_at"] = null;
   }
 
   if (action === "close") {
@@ -283,6 +323,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     const rows = (await response.json()) as Array<{ id?: string; status?: string }>;
     const run = rows[0] ?? {};
+    if (action === "update" && run.id && run.status === "stale") {
+      if (await reviveIfStale(url, serviceKey, run.id)) run.status = "running";
+    }
     console.log(
       `agent-ingest: ${action} ${repo} session=${sessionId.slice(0, 8)} -> run ${run.id ?? "?"} (${run.status ?? "?"})`,
     );

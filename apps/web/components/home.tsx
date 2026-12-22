@@ -378,10 +378,14 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
 }
 
 function AgentRuns({ runs, at }: { runs: RunView[]; at: Date }) {
+  const stale = runs.filter(({ run }) => run.status === "stale").length;
   return (
     <Panel
       title="Agent runs"
-      action={<span className="text-[12px] text-faint">last {RUNS_LIMIT}</span>}
+      tone={stale > 0 ? "warn" : "plain"}
+      action={stale > 0
+        ? <span className="text-[12px] text-warn">{stale} stale</span>
+        : <span className="text-[12px] text-faint">last {RUNS_LIMIT}</span>}
     >
       <RunList runs={runs} now={at} />
     </Panel>
