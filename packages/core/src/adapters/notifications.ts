@@ -1,0 +1,44 @@
+/**
+ * Layer: notifications.
+ *
+ * Outbound messages about health changes and digests.
+ * Interface only.
+ */
+
+import type { Health, Severity } from "../types.js";
+
+export interface NotificationTarget {
+  /** Logical channel name, resolved to a destination by the implementation. */
+  channel: string;
+}
+
+export interface Notification {
+  target: NotificationTarget;
+  severity: Severity;
+  title: string;
+  body: string;
+  url: string | null;
+}
+
+export interface HealthChangeNotification extends Notification {
+  projectName: string;
+  from: Health;
+  to: Health;
+  reason: string | null;
+}
+
+export interface DeliveryResult {
+  delivered: boolean;
+  /** Provider-side id, when the transport returns one. */
+  externalId: string | null;
+  error: string | null;
+}
+
+export interface NotificationsAdapter {
+  readonly id: string;
+  send(notification: Notification, signal?: AbortSignal): Promise<DeliveryResult>;
+  sendHealthChange(
+    notification: HealthChangeNotification,
+    signal?: AbortSignal,
+  ): Promise<DeliveryResult>;
+}

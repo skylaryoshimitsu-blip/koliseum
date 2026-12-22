@@ -1,0 +1,47 @@
+# ---- secrets: never commit ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.json
+service-account*.json
+
+# ---- dependencies ----
+node_modules/
+.pnpm-store/
+
+# ---- build output ----
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# ---- hosting / tooling caches ----
+.vercel/
+.turbo/
+.eslintcache
+
+# ---- supabase local state ----
+supabase/.temp/
+supabase/.branches/
+
+# ---- agent-kit session artefacts ----
+.agent/
+
+# ---- editor / OS ----
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# ---- logs ----
+*.log
+npm-debug.log*
+pnpm-debug.log*

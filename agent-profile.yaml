@@ -1,0 +1,62 @@
+# Koliseum — agent-kit project profile.
+# Lives in the repo root so the kit's own files stay PR-only (rule 12).
+# Never put secret VALUES here — only the NAMES of env vars.
+
+project_id: koliseum
+display_name: Koliseum
+
+owner:
+  type: zenyra
+  name: Zenyra
+  contact: ""
+
+timezone: America/New_York
+owner_email: ""
+
+prelaunch: true                      # no real users or data yet
+
+repo:
+  github: skylaryoshimitsu-blip/koliseum
+  production_branch: main
+  protected_branches: [main]
+  conventions: CLAUDE.md
+
+stack:
+  frontend: next
+  backend: [supabase, vercel-functions]
+  jobs: none
+
+supabase:
+  project_ref: zhdkftiljrajirtqcshi
+  region: ap-southeast-1
+  branching: false                   # Vercel-managed org; no preview branches
+  migrations_dir: supabase/migrations
+
+vercel:
+  team: ""
+  project: ""
+  production_url: ""
+  preview_verification: true
+
+credentials:
+  vercel_token: VERCEL_TOKEN
+  supabase_token: SUPABASE_ACCESS_TOKEN
+
+discord:
+  log_webhook: DISCORD_LOG_WEBHOOK
+  approvals_channel: DISCORD_APPROVALS_WEBHOOK
+  reports_webhook: DISCORD_REPORTS_WEBHOOK
+
+feedback_autofix: true
+autofix_max_lines: 60
+
+edit_style: surgical
+
+reports:
+  audience: non-technical
+  pdf: true
+  weekly_rollup: true
+  weekly_rollup_day: Friday
+
+handoff:
+  eligible: false
