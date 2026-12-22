@@ -6,12 +6,15 @@
  * with Ed25519; this function verifies that signature against the app's public
  * key before trusting anything, so an unsigned or forged request is rejected.
  *
- * On a button tap it checks the tapper is the owner (their Discord user id, held
- * in public.settings as owner_discord_id), records the decision on the pending
+ * Discord drops a reply that takes longer than 3 seconds, so a button tap is
+ * acknowledged as soon as its signature checks out and the work happens after:
+ * it checks the tapper is the owner (their Discord user id, held in
+ * public.settings as owner_discord_id), records the decision on the pending
  * approval with the service role (a Discord tap has no Supabase login, so the
  * function has already done the authorising), and edits the message to show the
  * outcome. The decision lands in the same approvals row the dashboard reads, so
- * both routes agree and the agent learns it through gate_status.
+ * both routes agree and the agent learns it through gate_status. Tapping a gate
+ * that is already decided never changes it, only brings its message up to date.
  *
  * verify_jwt is off: Discord calls this directly and the Ed25519 signature is
  * the authentication. The app's public key is public (Discord publishes it), so
@@ -27,8 +30,16 @@ const TYPE_PING = 1;
 const TYPE_MESSAGE_COMPONENT = 3;
 const RESP_PONG = 1;
 const RESP_MESSAGE = 4;
-const RESP_UPDATE_MESSAGE = 7;
+const RESP_DEFERRED_UPDATE = 6;
 const FLAG_EPHEMERAL = 64;
+
+const DISCORD_API = "https://discord.com/api/v10";
+
+// Supabase's runtime keeps the function alive for work handed to waitUntil.
+declare const EdgeRuntime: { waitUntil(work: Promise<unknown>): void };
+
+// The app's public key, kept between requests so most taps skip the lookup.
+let cachedPublicKey: string | null = null;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -99,6 +110,88 @@ async function recordDecision(
   return rows.length === 1;
 }
 
+/** Read an approval's current decision, or null if the row doesn't exist. */
+async function readApproval(
+  url: string,
+  serviceKey: string,
+  approvalId: string,
+): Promise<{ decision: string; decided_from: string | null } | null> {
+  const r = await fetch(
+    `${url}/rest/v1/approvals?id=eq.${encodeURIComponent(approvalId)}&select=decision,decided_from`,
+    { headers: restHeaders(serviceKey) },
+  );
+  if (!r.ok) throw new Error(`approval lookup failed: ${r.status}`);
+  const rows = (await r.json()) as Array<{ decision: string; decided_from: string | null }>;
+  return rows[0] ?? null;
+}
+
+/** Call Discord's webhook for this interaction; its token is the credential. */
+async function discordCall(
+  interaction: Record<string, any>,
+  method: "PATCH" | "POST",
+  path: string,
+  body: unknown,
+): Promise<void> {
+  const r = await fetch(
+    `${DISCORD_API}/webhooks/${interaction.application_id}/${interaction.token}${path}`,
+    {
+      method,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+  if (!r.ok) throw new Error(`Discord ${method} failed: ${r.status} ${await r.text()}`);
+}
+
+/** Do the work of a tap, after Discord has had its acknowledgement. */
+async function settleTap(
+  url: string,
+  serviceKey: string,
+  interaction: Record<string, any>,
+  approvalId: string,
+  decision: "approved" | "rejected",
+): Promise<void> {
+  const tell = (content: string) =>
+    discordCall(interaction, "POST", "", { flags: FLAG_EPHEMERAL, content });
+  try {
+    const tapperId = interaction.member?.user?.id ?? interaction.user?.id ?? null;
+    const owner = await settingValue(url, serviceKey, "owner_discord_id");
+    if (!owner) {
+      return await tell("Discord approvals aren't configured yet (owner_discord_id is unset).");
+    }
+    if (tapperId !== owner) {
+      return await tell("Only the owner can decide this gate.");
+    }
+
+    let outcome: { decision: string; decided_from: string | null } | null;
+    if (await recordDecision(url, serviceKey, approvalId, decision)) {
+      outcome = { decision, decided_from: "discord" };
+      console.log(`discord-interactions: ${decision} approval ${approvalId} by ${tapperId}`);
+    } else {
+      // Already decided, missing, or not saved: show what the row really says.
+      outcome = await readApproval(url, serviceKey, approvalId);
+    }
+    if (!outcome) {
+      return await tell("This gate no longer exists.");
+    }
+    if (outcome.decision === "pending") {
+      return await tell("Your decision wasn't saved. Please tap again.");
+    }
+
+    const mark = outcome.decision === "approved" ? "✅ Approved" : "❌ Rejected";
+    const from = outcome.decided_from === "web" ? "the dashboard" : "Discord";
+    const original = String(interaction.message?.content ?? "");
+    // Show the outcome and drop the buttons so it can't be tapped twice.
+    await discordCall(interaction, "PATCH", "/messages/@original", {
+      content: `${original}\n\n${mark} from ${from}`,
+      components: [],
+    });
+  } catch (e) {
+    console.error(`discord-interactions: tap on approval ${approvalId} failed: ${e}`);
+    await tell("Something went wrong. Tap again to see where this gate stands.").catch(() => {});
+  }
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== "POST") {
     return json(405, { error: "POST only" });
@@ -112,11 +205,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   // The app's Ed25519 public key. It is public (Discord publishes it), so it
   // lives in public.settings; an env var DISCORD_PUBLIC_KEY overrides it if set.
-  const publicKey = Deno.env.get("DISCORD_PUBLIC_KEY") ??
+  const publicKey = Deno.env.get("DISCORD_PUBLIC_KEY") ?? cachedPublicKey ??
     await settingValue(url, serviceKey, "discord_public_key");
   if (!publicKey) {
     return json(500, { error: "Discord public key not configured" });
   }
+  cachedPublicKey = publicKey;
 
   const signature = req.headers.get("x-signature-ed25519");
   const timestamp = req.headers.get("x-signature-timestamp");
@@ -136,6 +230,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     verified = false;
   }
   if (!verified) {
+    cachedPublicKey = null; // in case the key was changed; read it again next time
     return json(401, { error: "invalid request signature" });
   }
 
@@ -171,28 +266,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return ephemeral("Unknown action.");
     }
 
-    const tapperId = interaction.member?.user?.id ?? interaction.user?.id ?? null;
-    const owner = await settingValue(url, serviceKey, "owner_discord_id");
-    if (!owner) {
-      return ephemeral("Discord approvals aren't configured yet (owner_discord_id is unset).");
-    }
-    if (tapperId !== owner) {
-      return ephemeral("Only the owner can decide this gate.");
-    }
-
-    const changed = await recordDecision(url, serviceKey, approvalId, decision);
-    if (!changed) {
-      return ephemeral("This gate was already decided, or no longer exists.");
-    }
-
-    const original = String(interaction.message?.content ?? "");
-    const mark = decision === "approved" ? "✅ Approved" : "❌ Rejected";
-    console.log(`discord-interactions: ${decision} approval ${approvalId} by ${tapperId}`);
-    // Edit the message in place and drop the buttons so it can't be tapped twice.
-    return json(200, {
-      type: RESP_UPDATE_MESSAGE,
-      data: { content: `${original}\n\n${mark} from Discord`, components: [] },
-    });
+    EdgeRuntime.waitUntil(settleTap(url, serviceKey, interaction, approvalId, decision));
+    return json(200, { type: RESP_DEFERRED_UPDATE });
   }
 
   return json(200, {
