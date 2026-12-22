@@ -29,7 +29,7 @@ interface GhRepo {
   pushed_at: string | null;
 }
 
-interface GhPull {
+export interface GhPull {
   number: number;
   title: string;
   state: string;
@@ -39,8 +39,9 @@ interface GhPull {
   updated_at: string;
 }
 
-interface GhWorkflowRun {
+export interface GhWorkflowRun {
   id: number;
+  run_attempt?: number;
   name: string | null;
   head_sha: string;
   status: string;
@@ -49,9 +50,17 @@ interface GhWorkflowRun {
   updated_at: string;
 }
 
+export interface GhStatus {
+  id: number;
+  context: string;
+  state: string;
+  target_url: string | null;
+  updated_at: string;
+}
+
 interface GhCombinedStatus {
   state: string;
-  statuses: { context: string; state: string; target_url: string | null; updated_at: string }[];
+  statuses: GhStatus[];
 }
 
 interface GhCommit {
@@ -112,14 +121,7 @@ export class GitHubAdapter implements CodeHostingAdapter {
       `${API}/repos/${repo}/pulls?state=open&per_page=${PAGE}`,
       signal,
     );
-    return pulls.map((p) => ({
-      number: p.number,
-      title: p.title,
-      state: p.merged_at ? ("merged" as const) : (p.state === "open" ? ("open" as const) : ("closed" as const)),
-      draft: p.draft,
-      url: p.html_url,
-      updatedAt: p.updated_at,
-    }));
+    return pulls.map(toPullRequest);
   }
 
   /**
@@ -138,12 +140,7 @@ export class GitHubAdapter implements CodeHostingAdapter {
       signal,
     );
     for (const run of runs.workflow_runs ?? []) {
-      out.push({
-        name: run.name ?? `run ${run.id}`,
-        conclusion: mapConclusion(run.status, run.conclusion),
-        url: run.html_url,
-        completedAt: run.conclusion ? run.updated_at : null,
-      });
+      out.push(runToCheck(run));
     }
 
     const combined = await this.#http.getJson<GhCombinedStatus>(
@@ -151,12 +148,7 @@ export class GitHubAdapter implements CodeHostingAdapter {
       signal,
     );
     for (const s of combined.statuses ?? []) {
-      out.push({
-        name: s.context,
-        conclusion: mapStatusState(s.state),
-        url: s.target_url,
-        completedAt: s.updated_at,
-      });
+      out.push(statusToCheck(s));
     }
 
     return out;
@@ -182,54 +174,120 @@ export class GitHubAdapter implements CodeHostingAdapter {
     const events: Event[] = [];
 
     const pulls = await this.listOpenPullRequests(repo, signal);
-    for (const p of pulls) {
-      events.push({
-        source: "github",
-        type: "pull_request.open",
-        severity: "info",
-        title: `${repo}#${p.number} ${p.title}`,
-        url: p.url,
-        externalId: `github:pr:${resource.externalId}:${p.number}:${p.updatedAt}`,
-        occurredAt: p.updatedAt,
-        payload: { repo, number: p.number, draft: p.draft },
-      });
-    }
+    for (const p of pulls) events.push(pullRequestEvent(resource, p));
 
     const head = await this.#http.getJson<GhCommit>(
       `${API}/repos/${repo}/commits/HEAD`,
       signal,
     );
-    events.push({
-      source: "github",
-      type: "commit.head",
-      severity: "info",
-      title: `${repo}: ${firstLine(head.commit.message)}`,
+    events.push(headCommitEvent(resource, {
+      sha: head.sha,
+      message: head.commit.message,
       url: head.html_url,
-      externalId: `github:commit:${resource.externalId}:${head.sha}`,
-      occurredAt: head.commit.author?.date ?? new Date().toISOString(),
-      payload: { repo, sha: head.sha },
-    });
+      at: head.commit.author?.date ?? null,
+    }));
 
     const checks = await this.listChecks(repo, head.sha, signal);
     for (const c of checks) {
-      const failed = c.conclusion === "failure" || c.conclusion === "timed_out";
-      events.push({
-        source: "github",
-        type: "ci.result",
-        severity: failed ? "critical" : "info",
-        title: `${repo}: ${c.name} ${c.conclusion}`,
-        url: c.url,
-        externalId: `github:ci:${resource.externalId}:${head.sha}:${c.name}`,
-        occurredAt: c.completedAt ?? head.commit.author?.date ?? new Date().toISOString(),
-        payload: { repo, sha: head.sha, conclusion: c.conclusion },
-      });
+      // Only finished results are events; an unfinished one is picked up later.
+      if (c.conclusion !== "pending") events.push(checkEvent(resource, head.sha, c));
     }
 
     return events;
   }
 }
 
-function firstLine(message: string): string {
+/*
+ * Event builders, shared by the sync above and the webhook receiver.
+ *
+ * Both must produce the same external id for the same happening: that id is
+ * what stops a webhook and a later poll from storing it twice.
+ */
+
+type RepoRef = Pick<Resource, "externalId" | "name">;
+
+export function pullRequestEvent(repo: RepoRef, p: PullRequestSummary): Event {
+  return {
+    source: "github",
+    type: `pull_request.${p.state}`,
+    severity: "info",
+    title: `${repo.name}#${p.number} ${p.title}`,
+    url: p.url,
+    externalId: `github:pr:${repo.externalId}:${p.number}:${p.updatedAt}` +
+      (p.state === "open" ? "" : `:${p.state}`),
+    occurredAt: p.updatedAt,
+    payload: { repo: repo.name, number: p.number, draft: p.draft },
+  };
+}
+
+export interface CommitInfo {
+  sha: string;
+  message: string;
+  url: string | null;
+  at: string | null;
+}
+
+/** The newest commit on the default branch. */
+export function headCommitEvent(repo: RepoRef, c: CommitInfo): Event {
+  return {
+    source: "github",
+    type: "commit.head",
+    severity: "info",
+    title: `${repo.name}: ${firstLine(c.message)}`,
+    url: c.url,
+    externalId: `github:commit:${repo.externalId}:${c.sha}`,
+    occurredAt: c.at ?? new Date().toISOString(),
+    payload: { repo: repo.name, sha: c.sha },
+  };
+}
+
+/** A finished CI result on the default branch. */
+export function checkEvent(repo: RepoRef, sha: string, c: CheckSummary): Event {
+  const failed = c.conclusion === "failure" || c.conclusion === "timed_out";
+  return {
+    source: "github",
+    type: "ci.result",
+    severity: failed ? "critical" : "info",
+    title: `${repo.name}: ${c.name} ${c.conclusion}`,
+    url: c.url,
+    externalId: `github:ci:${repo.externalId}:${sha}:${c.name}:${c.id}`,
+    occurredAt: c.completedAt ?? new Date().toISOString(),
+    payload: { repo: repo.name, sha, conclusion: c.conclusion },
+  };
+}
+
+export function toPullRequest(p: GhPull): PullRequestSummary {
+  return {
+    number: p.number,
+    title: p.title,
+    state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
+    draft: p.draft,
+    url: p.html_url,
+    updatedAt: p.updated_at,
+  };
+}
+
+export function runToCheck(run: GhWorkflowRun): CheckSummary {
+  return {
+    id: `run-${run.id}-${run.run_attempt ?? 1}`,
+    name: run.name ?? `run ${run.id}`,
+    conclusion: mapConclusion(run.status, run.conclusion),
+    url: run.html_url,
+    completedAt: run.conclusion ? run.updated_at : null,
+  };
+}
+
+export function statusToCheck(s: GhStatus): CheckSummary {
+  return {
+    id: `status-${s.id}`,
+    name: s.context,
+    conclusion: mapStatusState(s.state),
+    url: s.target_url,
+    completedAt: s.updated_at,
+  };
+}
+
+export function firstLine(message: string): string {
   const line = message.split("\n", 1)[0] ?? "";
   return line.length > 120 ? `${line.slice(0, 117)}...` : line;
 }

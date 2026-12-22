@@ -17,7 +17,7 @@ import {
   VercelAdapter,
 } from "../../../packages/core/src/adapters/impl/index.ts";
 import { PostgrestStore } from "../../../packages/core/src/store/postgrest.ts";
-import { checkRuns, computeHealth, syncProject } from "../../../packages/core/src/jobs/index.ts";
+import { checkRuns, refreshHealth, syncProject } from "../../../packages/core/src/jobs/index.ts";
 import type {
   Connection,
   Store,
@@ -25,7 +25,6 @@ import type {
 import type { ProviderAdapter } from "../../../packages/core/src/jobs/sync-project.ts";
 
 const DEFAULT_QUIET_AFTER_DAYS = 90;
-const RECENT_EVENTS_PER_PROJECT = 50;
 
 Deno.serve(async (req: Request): Promise<Response> => {
   const started = Date.now();
@@ -131,18 +130,7 @@ async function recomputeHealth(
 
   for (const project of projects) {
     try {
-      // Resources with no project are skipped: this only asks for assigned ones.
-      const resources = await store.listResourcesForProject(project.id);
-      const events = await store.listRecentEventsForProject(
-        project.id,
-        RECENT_EVENTS_PER_PROJECT,
-      );
-      const used = new Set(resources.map((r) => r.connectionId));
-      const relevant = connections.filter((c) => used.has(c.id));
-
-      const result = await computeHealth({
-        project, resources, events, connections: relevant, store, now,
-      });
+      const result = await refreshHealth(store, project, connections, now);
       lines.push(
         `health: ${project.name} = ${result.health}` +
           (result.changed ? " (changed)" : "") +

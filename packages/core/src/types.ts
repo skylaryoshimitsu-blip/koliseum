@@ -164,6 +164,8 @@ export interface Store {
   listResources(connectionId: string): Promise<Resource[]>;
   /** Upsert on (connection_id, external_id). Returns the stored rows. */
   upsertResources(rows: Resource[]): Promise<Resource[]>;
+  /** The live resource a provider's own id refers to, or null. */
+  findResource(provider: Provider, externalId: string): Promise<Resource | null>;
   /** Mark resources archived by id. Returns how many changed. */
   archiveResources(resourceIds: string[]): Promise<number>;
   /** Insert, ignoring duplicates on (source, external_id). Returns rows added. */
@@ -176,7 +178,8 @@ export interface Store {
   ): Promise<void>;
   listProjects(): Promise<Project[]>;
   listResourcesForProject(projectId: string): Promise<Resource[]>;
-  listRecentEventsForProject(projectId: string, limit: number): Promise<Event[]>;
+  /** Newest events that bear on health; other kinds would crowd them out. */
+  listHealthEventsForProject(projectId: string, limit: number): Promise<Event[]>;
   /** Mark running runs last seen before `cutoff` as stale. Returns how many. */
   markStaleRuns(cutoff: Timestamp): Promise<number>;
   setProjectHealth(

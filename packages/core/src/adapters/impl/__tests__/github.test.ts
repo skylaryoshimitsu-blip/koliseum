@@ -72,7 +72,7 @@ describe("GitHubAdapter — normal response", () => {
 
     const ci = events.find((e) => e.type === "ci.result")!;
     expect(ci.severity).toBe("critical");
-    expect(ci.externalId).toBe("github:ci:12345:abc1234def:CI");
+    expect(ci.externalId).toBe("github:ci:12345:abc1234def:CI:run-99-1");
 
     // The Checks API must never be called — fine-grained tokens cannot use it.
     expect(calls.some((c) => c.url.includes("/check-runs") || c.url.includes("/check-suites")))

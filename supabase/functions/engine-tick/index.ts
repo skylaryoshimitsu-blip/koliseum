@@ -3,7 +3,7 @@
 // Built from apps/engine/src/main.ts and the packages/core jobs and adapters
 // it imports. Editing this file directly will be undone by the next build.
 //
-// To change the engine, edit apps/engine/src/main.ts (or the core jobs and
+// To change it, edit apps/engine/src/main.ts (or the core jobs and
 // adapters), then regenerate from the repo root:
 //
 //     pnpm build:engine
@@ -174,14 +174,7 @@ var GitHubAdapter = class {
       `${API}/repos/${repo}/pulls?state=open&per_page=${PAGE}`,
       signal
     );
-    return pulls.map((p) => ({
-      number: p.number,
-      title: p.title,
-      state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
-      draft: p.draft,
-      url: p.html_url,
-      updatedAt: p.updated_at
-    }));
+    return pulls.map(toPullRequest);
   }
   /**
    * Actions runs plus commit statuses for one commit. Never the Checks API —
@@ -194,24 +187,14 @@ var GitHubAdapter = class {
       signal
     );
     for (const run of runs.workflow_runs ?? []) {
-      out.push({
-        name: run.name ?? `run ${run.id}`,
-        conclusion: mapConclusion(run.status, run.conclusion),
-        url: run.html_url,
-        completedAt: run.conclusion ? run.updated_at : null
-      });
+      out.push(runToCheck(run));
     }
     const combined = await this.#http.getJson(
       `${API}/repos/${repo}/commits/${encodeURIComponent(ref)}/status`,
       signal
     );
     for (const s of combined.statuses ?? []) {
-      out.push({
-        name: s.context,
-        conclusion: mapStatusState(s.state),
-        url: s.target_url,
-        completedAt: s.updated_at
-      });
+      out.push(statusToCheck(s));
     }
     return out;
   }
@@ -233,49 +216,89 @@ var GitHubAdapter = class {
     const repo = resource.name;
     const events = [];
     const pulls = await this.listOpenPullRequests(repo, signal);
-    for (const p of pulls) {
-      events.push({
-        source: "github",
-        type: "pull_request.open",
-        severity: "info",
-        title: `${repo}#${p.number} ${p.title}`,
-        url: p.url,
-        externalId: `github:pr:${resource.externalId}:${p.number}:${p.updatedAt}`,
-        occurredAt: p.updatedAt,
-        payload: { repo, number: p.number, draft: p.draft }
-      });
-    }
+    for (const p of pulls) events.push(pullRequestEvent(resource, p));
     const head = await this.#http.getJson(
       `${API}/repos/${repo}/commits/HEAD`,
       signal
     );
-    events.push({
-      source: "github",
-      type: "commit.head",
-      severity: "info",
-      title: `${repo}: ${firstLine(head.commit.message)}`,
+    events.push(headCommitEvent(resource, {
+      sha: head.sha,
+      message: head.commit.message,
       url: head.html_url,
-      externalId: `github:commit:${resource.externalId}:${head.sha}`,
-      occurredAt: head.commit.author?.date ?? (/* @__PURE__ */ new Date()).toISOString(),
-      payload: { repo, sha: head.sha }
-    });
+      at: head.commit.author?.date ?? null
+    }));
     const checks = await this.listChecks(repo, head.sha, signal);
     for (const c of checks) {
-      const failed = c.conclusion === "failure" || c.conclusion === "timed_out";
-      events.push({
-        source: "github",
-        type: "ci.result",
-        severity: failed ? "critical" : "info",
-        title: `${repo}: ${c.name} ${c.conclusion}`,
-        url: c.url,
-        externalId: `github:ci:${resource.externalId}:${head.sha}:${c.name}`,
-        occurredAt: c.completedAt ?? head.commit.author?.date ?? (/* @__PURE__ */ new Date()).toISOString(),
-        payload: { repo, sha: head.sha, conclusion: c.conclusion }
-      });
+      if (c.conclusion !== "pending") events.push(checkEvent(resource, head.sha, c));
     }
     return events;
   }
 };
+function pullRequestEvent(repo, p) {
+  return {
+    source: "github",
+    type: `pull_request.${p.state}`,
+    severity: "info",
+    title: `${repo.name}#${p.number} ${p.title}`,
+    url: p.url,
+    externalId: `github:pr:${repo.externalId}:${p.number}:${p.updatedAt}` + (p.state === "open" ? "" : `:${p.state}`),
+    occurredAt: p.updatedAt,
+    payload: { repo: repo.name, number: p.number, draft: p.draft }
+  };
+}
+function headCommitEvent(repo, c) {
+  return {
+    source: "github",
+    type: "commit.head",
+    severity: "info",
+    title: `${repo.name}: ${firstLine(c.message)}`,
+    url: c.url,
+    externalId: `github:commit:${repo.externalId}:${c.sha}`,
+    occurredAt: c.at ?? (/* @__PURE__ */ new Date()).toISOString(),
+    payload: { repo: repo.name, sha: c.sha }
+  };
+}
+function checkEvent(repo, sha, c) {
+  const failed = c.conclusion === "failure" || c.conclusion === "timed_out";
+  return {
+    source: "github",
+    type: "ci.result",
+    severity: failed ? "critical" : "info",
+    title: `${repo.name}: ${c.name} ${c.conclusion}`,
+    url: c.url,
+    externalId: `github:ci:${repo.externalId}:${sha}:${c.name}:${c.id}`,
+    occurredAt: c.completedAt ?? (/* @__PURE__ */ new Date()).toISOString(),
+    payload: { repo: repo.name, sha, conclusion: c.conclusion }
+  };
+}
+function toPullRequest(p) {
+  return {
+    number: p.number,
+    title: p.title,
+    state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
+    draft: p.draft,
+    url: p.html_url,
+    updatedAt: p.updated_at
+  };
+}
+function runToCheck(run) {
+  return {
+    id: `run-${run.id}-${run.run_attempt ?? 1}`,
+    name: run.name ?? `run ${run.id}`,
+    conclusion: mapConclusion(run.status, run.conclusion),
+    url: run.html_url,
+    completedAt: run.conclusion ? run.updated_at : null
+  };
+}
+function statusToCheck(s) {
+  return {
+    id: `status-${s.id}`,
+    name: s.context,
+    conclusion: mapStatusState(s.state),
+    url: s.target_url,
+    completedAt: s.updated_at
+  };
+}
 function firstLine(message) {
   const line = message.split("\n", 1)[0] ?? "";
   return line.length > 120 ? `${line.slice(0, 117)}...` : line;
@@ -408,27 +431,29 @@ var VercelAdapter = class {
       createdAt: new Date(d.created).toISOString(),
       readyAt: d.ready ? new Date(d.ready).toISOString() : null
     }));
-    return deployments.map((d) => {
-      const failed = d.state === "error";
-      const reason = errorsById.get(d.externalId);
-      return {
-        source: "vercel",
-        type: `deployment.${d.state}`,
-        severity: failed ? "critical" : "info",
-        title: failed ? `${resource.name} ${d.target} deploy failed: ${reason ?? "no reason given"}` : `${resource.name} ${d.target} deploy ${d.state}`,
-        url: d.url,
-        externalId: `vercel:deployment:${d.externalId}:${d.state}`,
-        occurredAt: d.readyAt ?? d.createdAt,
-        payload: {
-          project: resource.name,
-          target: d.target,
-          state: d.state,
-          ...reason ? { error: reason } : {}
-        }
-      };
-    });
+    return deployments.map(
+      (d) => deploymentEvent(resource.name, { ...d, reason: errorsById.get(d.externalId) ?? null })
+    );
   }
 };
+function deploymentEvent(project, d) {
+  const failed = d.state === "error";
+  return {
+    source: "vercel",
+    type: `deployment.${d.state}`,
+    severity: failed ? "critical" : "info",
+    title: failed ? `${project} ${d.target} deploy failed: ${d.reason ?? "no reason given"}` : `${project} ${d.target} deploy ${d.state}`,
+    url: d.url,
+    externalId: `vercel:deployment:${d.externalId}:${d.state}`,
+    occurredAt: d.readyAt ?? d.createdAt,
+    payload: {
+      project,
+      target: d.target,
+      state: d.state,
+      ...d.reason ? { error: d.reason } : {}
+    }
+  };
+}
 function errorSummary(d) {
   const parts = [d.errorCode, d.errorMessage].filter(
     (x) => typeof x === "string" && x.length > 0
@@ -635,6 +660,15 @@ var toEvent = (r) => ({
 });
 
 // ../../packages/core/src/store/postgrest.ts
+var HEALTH_EVENT_TYPES = [
+  "commit.head",
+  "ci.result",
+  "deployment.ready",
+  "deployment.error",
+  "deployment.canceled",
+  "deployment.blocked",
+  "deployment.deleted"
+];
 var PostgrestStore = class {
   #base;
   #key;
@@ -705,6 +739,12 @@ var PostgrestStore = class {
       }
     );
     return out.map(toResource);
+  }
+  async findResource(provider, externalId) {
+    const { rows } = await this.#request(
+      `/resources?select=*&provider=eq.${provider}&external_id=eq.${encodeURIComponent(externalId)}&archived=is.false&limit=1`
+    );
+    return rows[0] ? toResource(rows[0]) : null;
   }
   async archiveResources(resourceIds) {
     if (resourceIds.length === 0) return 0;
@@ -791,7 +831,7 @@ var PostgrestStore = class {
     );
     return rows.map(toResource);
   }
-  async listRecentEventsForProject(projectId, limit) {
+  async listHealthEventsForProject(projectId, limit) {
     const { rows: resourceRows } = await this.#request(
       `/resources?select=id&project_id=eq.${encodeURIComponent(projectId)}`
     );
@@ -799,7 +839,7 @@ var PostgrestStore = class {
     if (ids.length === 0) return [];
     const list = ids.map((id) => `"${id}"`).join(",");
     const { rows } = await this.#request(
-      `/events?select=*&resource_id=in.(${list})&order=occurred_at.desc&limit=${limit}`
+      `/events?select=*&resource_id=in.(${list})&or=(type.in.(${HEALTH_EVENT_TYPES.join(",")}),type.like.advisor.*)&order=occurred_at.desc&limit=${limit}`
     );
     return rows.map(toEvent);
   }
@@ -962,6 +1002,11 @@ async function computeHealth(input) {
     changed
   };
 }
+var IN_PROGRESS = /* @__PURE__ */ new Set([
+  "deployment.queued",
+  "deployment.initializing",
+  "deployment.building"
+]);
 function decide(resources, events, connections) {
   const ids = new Set(resources.map((r) => r.id));
   const ordered = [...events].sort(
@@ -969,7 +1014,7 @@ function decide(resources, events, connections) {
   );
   const latestDeployByResource = /* @__PURE__ */ new Map();
   for (const event of ordered) {
-    if (!event.type.startsWith("deployment.")) continue;
+    if (!event.type.startsWith("deployment.") || IN_PROGRESS.has(event.type)) continue;
     const key = String(event.payload["project"] ?? event.type);
     if (!latestDeployByResource.has(key)) latestDeployByResource.set(key, event);
   }
@@ -984,15 +1029,23 @@ function decide(resources, events, connections) {
   }
   const latestShaByRepo = /* @__PURE__ */ new Map();
   for (const event of ordered) {
+    if (event.type !== "commit.head" && event.type !== "ci.result") continue;
     const repo = String(event.payload["repo"] ?? "");
     const sha = event.payload["sha"];
     if (repo.length > 0 && typeof sha === "string" && sha.length > 0 && !latestShaByRepo.has(repo)) {
       latestShaByRepo.set(repo, sha);
     }
   }
-  const ciFailure = ordered.find(
-    (e) => e.type === "ci.result" && e.severity === "critical" && e.payload["sha"] === latestShaByRepo.get(String(e.payload["repo"] ?? ""))
-  );
+  const seenChecks = /* @__PURE__ */ new Set();
+  const ciFailure = ordered.find((e) => {
+    if (e.type !== "ci.result") return false;
+    if (e.payload["sha"] !== latestShaByRepo.get(String(e.payload["repo"] ?? ""))) return false;
+    const suffix = ` ${String(e.payload["conclusion"] ?? "")}`;
+    const check = e.title.endsWith(suffix) ? e.title.slice(0, -suffix.length) : e.title;
+    if (seenChecks.has(check)) return false;
+    seenChecks.add(check);
+    return e.severity === "critical";
+  });
   if (ciFailure) {
     return { health: "failing", reason: `CI failed: ${ciFailure.title}` };
   }
@@ -1013,9 +1066,24 @@ function decide(resources, events, connections) {
   return { health: "healthy", reason: null };
 }
 
+// ../../packages/core/src/jobs/refresh-health.ts
+var EVENTS_PER_PROJECT = 50;
+async function refreshHealth(store, project, connections, now) {
+  const resources = await store.listResourcesForProject(project.id);
+  const events = await store.listHealthEventsForProject(project.id, EVENTS_PER_PROJECT);
+  const used = new Set(resources.map((r) => r.connectionId));
+  return await computeHealth({
+    project,
+    resources,
+    events,
+    store,
+    now,
+    connections: connections.filter((c) => used.has(c.id))
+  });
+}
+
 // src/main.ts
 var DEFAULT_QUIET_AFTER_DAYS = 90;
-var RECENT_EVENTS_PER_PROJECT = 50;
 Deno.serve(async (req) => {
   const started = Date.now();
   const url = Deno.env.get("SUPABASE_URL");
@@ -1089,21 +1157,7 @@ async function recomputeHealth(store, connections, now) {
   }
   for (const project of projects) {
     try {
-      const resources = await store.listResourcesForProject(project.id);
-      const events = await store.listRecentEventsForProject(
-        project.id,
-        RECENT_EVENTS_PER_PROJECT
-      );
-      const used = new Set(resources.map((r) => r.connectionId));
-      const relevant = connections.filter((c) => used.has(c.id));
-      const result = await computeHealth({
-        project,
-        resources,
-        events,
-        connections: relevant,
-        store,
-        now
-      });
+      const result = await refreshHealth(store, project, connections, now);
       lines.push(
         `health: ${project.name} = ${result.health}` + (result.changed ? " (changed)" : "") + (result.reason ? ` \u2014 ${result.reason}` : "")
       );

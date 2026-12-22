@@ -72,6 +72,17 @@ export function unassignedByProvider(resources: Resource[]): UnassignedGroup[] {
     .filter((group) => group.resources.length > 0);
 }
 
+/** When each pull request was last seen merged or closed. */
+function settledPullRequests(events: StoredEvent[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const e of events) {
+    if (e.type !== "pull_request.merged" && e.type !== "pull_request.closed") continue;
+    const key = `${String(e.payload["repo"] ?? "")}#${String(e.payload["number"] ?? "")}`;
+    out.set(key, Math.max(out.get(key) ?? 0, Date.parse(e.occurredAt)));
+  }
+  return out;
+}
+
 /** One card per project, pinned first, then by name. */
 export function projectCards(
   projects: Project[],
@@ -104,6 +115,7 @@ export function projectCards(
 
       let lastDeployAt: string | null = null;
       const prNumbers = new Set<string>();
+      const settledPrs = settledPullRequests(mine);
       let anyQuietSource = false;
 
       for (const event of mine) {
@@ -120,7 +132,9 @@ export function projectCards(
           if (at >= cutoff) {
             const repo = String(event.payload["repo"] ?? "");
             const number = String(event.payload["number"] ?? "");
-            if (number.length > 0) prNumbers.add(`${repo}#${number}`);
+            const key = `${repo}#${number}`;
+            // A webhook reports the merge or close at once; a reopen is newer.
+            if (number.length > 0 && at > (settledPrs.get(key) ?? 0)) prNumbers.add(key);
           } else {
             anyQuietSource = true;
           }

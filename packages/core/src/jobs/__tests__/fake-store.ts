@@ -10,6 +10,8 @@ export class FakeStore implements Store {
   resources: Resource[] = [];
   projects: Project[] = [];
   syncStates = new Map<string, SyncState>();
+  /** What the health check reads back. */
+  healthEvents: Event[] = [];
   /** Every event ever offered, including ones rejected as duplicates. */
   offered: Event[] = [];
   insertedKeys = new Set<string>();
@@ -47,6 +49,12 @@ export class FakeStore implements Store {
       }
     }
     return out;
+  }
+
+  async findResource(provider: string, externalId: string) {
+    return this.resources.find(
+      (r) => r.provider === provider && r.externalId === externalId && !r.archived,
+    ) ?? null;
   }
 
   async archiveResources(ids: string[]) {
@@ -89,7 +97,7 @@ export class FakeStore implements Store {
   async listResourcesForProject(projectId: string) {
     return this.resources.filter((r) => r.projectId === projectId);
   }
-  async listRecentEventsForProject() { return []; }
+  async listHealthEventsForProject() { return this.healthEvents; }
   async markStaleRuns() { return 0; }
   async setProjectHealth(projectId: string, health: Health, reason: string | null) {
     this.healthWrites.push({ projectId, health, reason });

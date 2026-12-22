@@ -116,6 +116,24 @@ describe("projectCards", () => {
     expect(cards[0]!.pullRequestCountIsApproximate).toBe(false);
   });
 
+  it("drops a pull request once it is merged or closed, and counts it again if reopened", () => {
+    const pr = (state: string, at: string, n: number) =>
+      event({
+        resourceId: "r1", type: `pull_request.${state}`, occurredAt: at,
+        payload: { repo: "owner/repo", number: n },
+      });
+    const cards = projectCards(
+      [project()],
+      [resource({ id: "r1", projectId: "p1" })],
+      [
+        pr("open", "2026-12-22T15:00:00Z", 7), pr("merged", "2026-12-22T15:05:00Z", 7),
+        pr("closed", "2026-12-22T15:00:00Z", 9), pr("open", "2026-12-22T15:05:00Z", 9),
+      ],
+      NOW,
+    );
+    expect(cards[0]!.openPullRequests).toBe(1);
+  });
+
   it("ignores pull requests last seen outside the window, and says it may lag", () => {
     const cards = projectCards(
       [project()],
