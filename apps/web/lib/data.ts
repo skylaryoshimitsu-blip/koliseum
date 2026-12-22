@@ -7,12 +7,15 @@
  */
 
 import {
-  toConnection, toProject, toResource, toRun, toStoredEvent, toSyncState,
-  type ConnectionRow, type ProjectRow, type ResourceRow, type EventRow,
-  type RunRow, type SyncStateRow,
+  toApproval, toConnection, toProject, toResource, toRun, toStoredEvent, toSyncState,
+  type ApprovalRow, type ConnectionRow, type ProjectRow, type ResourceRow,
+  type EventRow, type RunRow, type SyncStateRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
-import { EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT, type HomeData, type ProjectDetail } from "./shapes.ts";
+import {
+  EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
+  type ApprovalView, type HomeData, type ProjectDetail,
+} from "./shapes.ts";
 import type { Connection, Project, SyncState } from "@koliseum/core";
 
 export { FEED_SIZE } from "./shapes.ts";
@@ -22,7 +25,7 @@ export type { HomeData, ProjectDetail } from "./shapes.ts";
 export async function loadHome(): Promise<HomeData> {
   const supabase = await createClient();
 
-  const [projects, resources, events, connections, syncStates, settings, runs] =
+  const [projects, resources, events, connections, syncStates, settings, runs, approvals] =
     await Promise.all([
       supabase.from("projects").select("*"),
       supabase.from("resources").select("*").eq("archived", false),
@@ -39,6 +42,12 @@ export async function loadHome(): Promise<HomeData> {
         .select("*")
         .order("started_at", { ascending: false })
         .limit(RUNS_LIMIT),
+      // Pending gates, with the repo/branch of the run that raised each.
+      supabase
+        .from("approvals")
+        .select("*, runs(repo, branch)")
+        .eq("decision", "pending")
+        .order("created_at", { ascending: false }),
     ]);
 
   const settingsMap: Record<string, unknown> = {};
@@ -54,6 +63,16 @@ export async function loadHome(): Promise<HomeData> {
     connections: (connections.data ?? []).map((r) => toConnection(r as ConnectionRow)),
     syncStates: (syncStates.data ?? []).map((r) => toSyncState(r as SyncStateRow)),
     runs: (runs.data ?? []).map((r) => toRun(r as RunRow)),
+    approvals: (approvals.data ?? []).map((row): ApprovalView => {
+      const { runs: run, ...approvalRow } = row as ApprovalRow & {
+        runs: { repo: string | null; branch: string | null } | null;
+      };
+      return {
+        approval: toApproval(approvalRow as ApprovalRow),
+        repo: run?.repo ?? null,
+        branch: run?.branch ?? null,
+      };
+    }),
   };
 }
 

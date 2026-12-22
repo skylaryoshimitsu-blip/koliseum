@@ -8,6 +8,9 @@
  * links it to one at read time by matching its repo, so grouping a repo later
  * files its past runs with no backfill.
  *
+ * It also handles approval gates (action "gate"/"gate_status"): a gate attaches
+ * to the asking session's open run and waits for the owner to decide it.
+ *
  * Authentication: this function does its own, so it is deployed with verify_jwt
  * off. The caller presents x-ingest-secret, compared inside the database against
  * a value held in Vault (public.agent_ingest_secret_matches). The secret is
@@ -17,14 +20,21 @@
  * small, validated shape; it never runs caller-supplied SQL.
  */
 
-type Action = "open" | "update" | "close";
-const ACTIONS: ReadonlySet<string> = new Set(["open", "update", "close"]);
+type Action = "open" | "update" | "close" | "gate" | "gate_status";
+const ACTIONS: ReadonlySet<string> = new Set([
+  "open",
+  "update",
+  "close",
+  "gate",
+  "gate_status",
+]);
 const STATUSES: ReadonlySet<string> = new Set([
   "running",
   "succeeded",
   "failed",
   "cancelled",
 ]);
+const GATE_TYPES: ReadonlySet<string> = new Set(["spec", "prod_merge", "prod_sql"]);
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -66,6 +76,108 @@ async function secretMatches(
   }
 }
 
+/** Service-role headers for a PostgREST call. */
+function restHeaders(serviceKey: string, prefer?: string): HeadersInit {
+  const h: Record<string, string> = {
+    apikey: serviceKey,
+    authorization: `Bearer ${serviceKey}`,
+    "content-type": "application/json",
+  };
+  if (prefer) h["prefer"] = prefer;
+  return h;
+}
+
+/**
+ * Create an approval gate. It attaches to the most recent still-running run for
+ * the repo (the session that is asking), or stands alone if none is open. The
+ * decision stays "pending" until the owner decides it on the dashboard.
+ */
+async function createGate(
+  url: string,
+  serviceKey: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const repo = String(body["repo"] ?? "").trim();
+  const gateType = String(body["gate_type"] ?? "").trim();
+  const title = String(body["title"] ?? "").trim();
+  if (gateType.length === 0 || !GATE_TYPES.has(gateType)) {
+    return json(400, { ok: false, error: "gate_type must be spec, prod_merge or prod_sql" });
+  }
+  if (title.length === 0) {
+    return json(400, { ok: false, error: "title is required" });
+  }
+
+  // Find the run to attach to: newest running run for this repo.
+  let runId: string | null = null;
+  if (repo.length > 0) {
+    const q = new URLSearchParams({
+      repo: `eq.${repo}`,
+      status: "eq.running",
+      select: "id",
+      order: "started_at.desc",
+      limit: "1",
+    });
+    const found = await fetch(`${url}/rest/v1/runs?${q.toString()}`, {
+      headers: restHeaders(serviceKey),
+    });
+    if (found.ok) {
+      const rows = (await found.json()) as Array<{ id: string }>;
+      runId = rows[0]?.id ?? null;
+    }
+  }
+
+  const detail = body["detail"];
+  const row: Record<string, unknown> = {
+    run_id: runId,
+    gate_type: gateType,
+    title,
+    detail: typeof detail === "string" && detail.length > 0 ? detail : null,
+  };
+  const inserted = await fetch(`${url}/rest/v1/approvals`, {
+    method: "POST",
+    headers: restHeaders(serviceKey, "return=representation"),
+    body: JSON.stringify(row),
+  });
+  if (!inserted.ok) {
+    console.log(`agent-ingest: gate insert failed ${inserted.status}: ${await inserted.text()}`);
+    return json(502, { ok: false, error: "gate insert failed" });
+  }
+  const rows = (await inserted.json()) as Array<{ id: string }>;
+  const id = rows[0]?.id ?? null;
+  console.log(`agent-ingest: gate ${gateType} "${title}" -> approval ${id} (run ${runId ?? "none"})`);
+  return json(200, { ok: true, action: "gate", approval_id: id, run_id: runId });
+}
+
+/** Read an approval's decision, so the agent can learn what the owner chose. */
+async function readGateStatus(
+  url: string,
+  serviceKey: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const approvalId = String(body["approval_id"] ?? "").trim();
+  if (approvalId.length === 0) {
+    return json(400, { ok: false, error: "approval_id is required" });
+  }
+  const q = new URLSearchParams({
+    id: `eq.${approvalId}`,
+    select: "decision,decided_from,decided_at",
+    limit: "1",
+  });
+  const found = await fetch(`${url}/rest/v1/approvals?${q.toString()}`, {
+    headers: restHeaders(serviceKey),
+  });
+  if (!found.ok) {
+    return json(502, { ok: false, error: "gate_status read failed" });
+  }
+  const rows = (await found.json()) as Array<
+    { decision: string; decided_from: string | null; decided_at: string | null }
+  >;
+  if (rows.length === 0) {
+    return json(404, { ok: false, error: "no such approval" });
+  }
+  return json(200, { ok: true, action: "gate_status", ...rows[0] });
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== "POST") {
     return json(405, { ok: false, error: "POST only" });
@@ -94,8 +206,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const action = String(body["action"] ?? "");
   if (!ACTIONS.has(action)) {
-    return json(400, { ok: false, error: "action must be open, update or close" });
+    return json(400, {
+      ok: false,
+      error: "action must be open, update, close, gate or gate_status",
+    });
   }
+
+  // Approvals take a different shape from runs, so route them before the
+  // run-only validation below.
+  if (action === "gate") return await createGate(url, serviceKey, body);
+  if (action === "gate_status") return await readGateStatus(url, serviceKey, body);
+
   const sessionId = String(body["session_id"] ?? "").trim();
   const repo = String(body["repo"] ?? "").trim();
   if (sessionId.length === 0 || repo.length === 0) {

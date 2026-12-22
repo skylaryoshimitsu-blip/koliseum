@@ -122,6 +122,25 @@ export interface Run {
   finishedAt: Timestamp | null;
 }
 
+/** The kind of gate an approval represents. */
+export type GateType = "spec" | "prod_merge" | "prod_sql";
+/** Where an approval was decided. */
+export type DecidedFrom = "web" | "discord";
+export type Decision = "pending" | "approved" | "rejected";
+
+/** A row of `public.approvals`: a gate waiting on, or settled by, the owner. */
+export interface Approval {
+  id: string;
+  runId: string | null;
+  gateType: GateType;
+  title: string;
+  detail: string | null;
+  decision: Decision;
+  decidedFrom: DecidedFrom | null;
+  decidedAt: Timestamp | null;
+  createdAt: Timestamp;
+}
+
 /** A row of `public.sync_state`. */
 export interface SyncState {
   connectionId: string;
