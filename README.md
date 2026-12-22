@@ -35,6 +35,10 @@ koliseum/
 │  ├─ config.jsonc           local CLI config (from `supabase init`)
 │  └─ migrations/            schema history
 │
+├─ apps/engine/              the engine runner's source
+│  ├─ src/main.ts            resolves tokens, builds adapters, calls the jobs
+│  └─ build.mjs              bundles it into the deployable function
+│
 ├─ pnpm-workspace.yaml       workspace definition
 └─ tsconfig.base.json        shared compiler options
 ```
@@ -103,6 +107,33 @@ no activity for `settings.quiet_after_days` is detailed once a day, while the
 rest are detailed every run. Deciding that per resource is the job's business,
 and the job can only act on it if it chooses which resources to spend requests
 on. Nothing had implemented `pullEvents`, so nothing broke.
+
+## The engine
+
+`apps/engine/src/main.ts` is the runner: it resolves a token per connection,
+builds the right adapter and calls the jobs in `packages/core`. It holds no
+sync logic, which is what keeps a later move to a VPS a deploy rather than a
+rewrite.
+
+**`supabase/functions/engine-tick/index.ts` is generated — do not edit it.**
+Supabase deploys only the `supabase/functions` directory, and the runner
+imports `packages/core` by relative path, so those imports have to be inlined
+before the function leaves the repo:
+
+```bash
+pnpm build:engine
+```
+
+The bundle is committed rather than built during deploy, so what Supabase runs
+is exactly what was reviewed on the branch. The build is reproducible: running
+it twice gives a byte-identical file, so a stale bundle shows up as a dirty
+working tree rather than passing unnoticed.
+
+It is deployed with **`--no-verify-jwt`**. The function authenticates itself,
+comparing an `x-engine-secret` header against a Vault secret inside the
+database. With JWT verification on, the scheduled call would be rejected at the
+edge before the function ran, which looks like a bad secret rather than a
+deploy setting.
 
 ## Working rules
 
