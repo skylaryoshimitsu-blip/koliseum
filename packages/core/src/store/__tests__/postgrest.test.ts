@@ -19,3 +19,22 @@ describe("upsertResources", () => {
     expect(sent[0]).not.toHaveProperty("project_id");
   });
 });
+
+describe("listHealthEventsForProject", () => {
+  it("leaves previews out, so they can't crowd out the live site's deploys", async () => {
+    const asked: URL[] = [];
+    const store = new PostgrestStore({
+      url: "https://db.example",
+      serviceKey: "test",
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        asked.push(url);
+        return new Response(url.pathname.endsWith("/resources") ? '[{"id":"r1"}]' : "[]");
+      },
+    });
+    await store.listHealthEventsForProject("p1", 50);
+    expect(asked[1]!.searchParams.getAll("or")).toContain(
+      "(payload->>target.is.null,payload->>target.neq.preview)",
+    );
+  });
+});

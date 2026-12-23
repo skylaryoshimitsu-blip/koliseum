@@ -5,7 +5,7 @@
  * Runtime contract: standard web APIs only, nothing host-specific.
  *
  * Rules (Task 2, item 8):
- *   failing  — the latest deploy failed, or default-branch CI failed
+ *   failing  — the latest production deploy failed, or default-branch CI failed
  *   warning  — an open advisor warning, or a failing connection
  *   healthy  — otherwise
  *
@@ -84,6 +84,8 @@ export function decide(
   const latestDeployByResource = new Map<string, Event>();
   for (const event of ordered) {
     if (!event.type.startsWith("deployment.") || IN_PROGRESS.has(event.type)) continue;
+    // A preview says nothing about the live site, good or bad.
+    if (event.payload["target"] === "preview") continue;
     const key = String(event.payload["project"] ?? event.type);
     if (!latestDeployByResource.has(key)) latestDeployByResource.set(key, event);
   }

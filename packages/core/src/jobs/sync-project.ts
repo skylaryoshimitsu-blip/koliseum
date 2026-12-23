@@ -173,6 +173,8 @@ async function discover(
 
 /**
  * Quiet resources are detailed once a day; everything else every run.
+ * Vercel does not say when a project was last active, so its projects are never
+ * treated as quiet: a failed deploy must not wait a day to be seen.
  * A resource never detailed before is always detailed now.
  */
 export function shouldDetail(
@@ -181,6 +183,7 @@ export function shouldDetail(
   quietAfterDays: number,
   now: Date,
 ): boolean {
+  if (resource.provider === "vercel") return true;
   const quiet =
     resource.lastActivityAt === null ||
     now.getTime() - Date.parse(resource.lastActivityAt) > quietAfterDays * DAY_MS;

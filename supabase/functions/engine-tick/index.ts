@@ -839,7 +839,7 @@ var PostgrestStore = class {
     if (ids.length === 0) return [];
     const list = ids.map((id) => `"${id}"`).join(",");
     const { rows } = await this.#request(
-      `/events?select=*&resource_id=in.(${list})&or=(type.in.(${HEALTH_EVENT_TYPES.join(",")}),type.like.advisor.*)&order=occurred_at.desc&limit=${limit}`
+      `/events?select=*&resource_id=in.(${list})&or=(type.in.(${HEALTH_EVENT_TYPES.join(",")}),type.like.advisor.*)&or=(payload->>target.is.null,payload->>target.neq.preview)&order=occurred_at.desc&limit=${limit}`
     );
     return rows.map(toEvent);
   }
@@ -956,6 +956,7 @@ async function discover(adapter, connectionId, signal) {
   return adapter.toResources(await adapter.listProjects(signal), connectionId);
 }
 function shouldDetail(resource, lastDetailedAt, quietAfterDays, now) {
+  if (resource.provider === "vercel") return true;
   const quiet = resource.lastActivityAt === null || now.getTime() - Date.parse(resource.lastActivityAt) > quietAfterDays * DAY_MS;
   if (!quiet) return true;
   if (lastDetailedAt === void 0) return true;
@@ -1015,6 +1016,7 @@ function decide(resources, events, connections) {
   const latestDeployByResource = /* @__PURE__ */ new Map();
   for (const event of ordered) {
     if (!event.type.startsWith("deployment.") || IN_PROGRESS.has(event.type)) continue;
+    if (event.payload["target"] === "preview") continue;
     const key = String(event.payload["project"] ?? event.type);
     if (!latestDeployByResource.has(key)) latestDeployByResource.set(key, event);
   }

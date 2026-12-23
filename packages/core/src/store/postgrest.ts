@@ -233,6 +233,7 @@ export class PostgrestStore implements Store {
     const list = ids.map((id) => `"${id}"`).join(",");
     const { rows } = await this.#request<EventRow>(
       `/events?select=*&resource_id=in.(${list})&or=(type.in.(${HEALTH_EVENT_TYPES.join(",")}),type.like.advisor.*)` +
+        "&or=(payload->>target.is.null,payload->>target.neq.preview)" +
         `&order=occurred_at.desc&limit=${limit}`,
     );
     return rows.map(toEvent);
