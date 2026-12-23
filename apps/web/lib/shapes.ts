@@ -7,7 +7,7 @@
  */
 
 import type {
-  Approval, AutomationView, Connection, Project, Resource, Run, StoredEvent, SyncState,
+  Approval, AutomationView, Connection, DatabaseWarning, Project, Resource, Run, StoredEvent, SyncState,
 } from "@koliseum/core";
 
 /** How many events the feed shows. */
@@ -44,6 +44,8 @@ export interface HomeData {
   automationNames: Record<string, string>;
   /** The latest morning brief, or null before the first. */
   brief: { output: string; at: string } | null;
+  /** Open database warnings a recent check found as new. */
+  warnings: DatabaseWarning[];
 }
 
 export interface AutomationsData {

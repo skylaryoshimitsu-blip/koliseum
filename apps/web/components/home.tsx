@@ -12,9 +12,9 @@ import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  briefSections, connectionFlags, filterProjects, freshness, projectCards, recentRuns, search,
+  briefSections, connectionFlags, filterProjects, freshness, newWarnings, projectCards, recentRuns, search,
   unassignedByProvider, STALE_AFTER_MINUTES,
-  type OwnerFilter, type RunView,
+  type OwnerFilter, type RunView, type WarningGroup,
 } from "@koliseum/core";
 import { createClient } from "@/lib/supabase/client.ts";
 import { FEED_SIZE, RUNS_LIMIT, type ApprovalView, type HomeData } from "@/lib/shapes.ts";
@@ -69,6 +69,7 @@ export function Home({ data, now, email }: {
   );
   const groups = useMemo(() => unassignedByProvider(data.resources), [data.resources]);
   const flags = useMemo(() => connectionFlags(data.connections, at), [data.connections, at]);
+  const alerts = useMemo(() => newWarnings(data.warnings, data.resources), [data.warnings, data.resources]);
   const fresh = useMemo(() => freshness(data.syncStates, at), [data.syncStates, at]);
   const runs = useMemo(
     () => recentRuns(data.runs, data.resources, data.projects, RUNS_LIMIT),
@@ -110,6 +111,7 @@ export function Home({ data, now, email }: {
         <SearchResults hits={hits} at={at} onClear={() => setQuery("")} />
       ) : (
         <>
+          {alerts.length > 0 ? <NewWarnings alerts={alerts} at={at} /> : null}
           {data.brief ? <MorningBrief brief={data.brief} at={at} /> : null}
 
           {groups.length > 0 ? (
@@ -375,6 +377,25 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
         {error ? <span className="text-[11px] text-bad">{error}</span> : null}
       </div>
     </li>
+  );
+}
+
+function NewWarnings({ alerts, at }: { alerts: WarningGroup[]; at: Date }) {
+  return (
+    <Panel title="New database warnings" tone="warn">
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px]">
+        {alerts.map((a) => (
+          <li key={a.url + a.title} className="flex flex-wrap items-baseline gap-x-2">
+            <span className={a.critical ? "text-bad" : "text-warn"}>{a.critical ? "Critical" : "Warning"}</span>
+            <span className="min-w-0 break-words">
+              {a.database}: <a href={a.url} target="_blank" rel="noreferrer">{a.title}</a>
+              {a.count > 1 ? ` (${a.count})` : ""}
+            </span>
+            <span className="ml-auto text-[12px] text-faint">{sinceWords(a.newAt, at)}</span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 

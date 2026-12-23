@@ -527,6 +527,7 @@ var SupabaseAdapter = class {
       );
       for (const lint of body.lints ?? []) {
         out.push({
+          key: `${kind}:${lint.cache_key ?? `${lint.name}:${lint.detail ?? ""}`}`,
           level: mapLevel(lint.level),
           category: kind,
           title: lint.title,
@@ -551,6 +552,7 @@ var SupabaseAdapter = class {
       lastActivityAt: null
     }));
   }
+  /** Advisor warnings are not events: the nightly database check tracks them. */
   async collectEvents(resource, signal) {
     const events = [];
     const projects = await this.listProjects(signal);
@@ -565,20 +567,6 @@ var SupabaseAdapter = class {
         externalId: `supabase:status:${resource.externalId}:${self.status}`,
         occurredAt: (/* @__PURE__ */ new Date()).toISOString(),
         payload: { project: resource.name, status: self.status }
-      });
-    }
-    const advisors = await this.getAdvisors(resource.externalId, signal);
-    for (const a of advisors) {
-      if (a.level === "info") continue;
-      events.push({
-        source: "supabase",
-        type: `advisor.${a.category}`,
-        severity: a.level === "error" ? "critical" : "warning",
-        title: `${resource.name}: ${a.title}`,
-        url: a.remediationUrl,
-        externalId: `supabase:advisor:${resource.externalId}:${a.category}:${a.title}`,
-        occurredAt: (/* @__PURE__ */ new Date()).toISOString(),
-        payload: { project: resource.name, category: a.category, detail: a.detail }
       });
     }
     return events;
@@ -768,6 +756,15 @@ var toAutomation = (r) => ({
   enabledAt: r.enabled_at,
   probationUntil: r.probation_until
 });
+var toDatabaseWarning = (r) => ({
+  resourceId: r.resource_id,
+  key: r.key,
+  category: r.category,
+  severity: r.severity,
+  title: r.title,
+  newAt: r.new_at,
+  checkedAt: r.checked_at
+});
 
 // ../../packages/core/src/store/postgrest.ts
 var HEALTH_EVENT_TYPES = [
@@ -949,7 +946,7 @@ var PostgrestStore = class {
     if (ids.length === 0) return [];
     const list = ids.map((id) => `"${id}"`).join(",");
     const { rows } = await this.#request(
-      `/events?select=*&resource_id=in.(${list})&or=(type.in.(${HEALTH_EVENT_TYPES.join(",")}),type.like.advisor.*)&or=(payload->>target.is.null,payload->>target.neq.preview)&order=occurred_at.desc&limit=${limit}`
+      `/events?select=*&resource_id=in.(${list})&type=in.(${HEALTH_EVENT_TYPES.join(",")})&or=(payload->>target.is.null,payload->>target.neq.preview)&order=occurred_at.desc&limit=${limit}`
     );
     return rows.map(toEvent);
   }
@@ -1024,6 +1021,40 @@ var PostgrestStore = class {
       `/runs?select=*&claude_session_id=in.(${list})&order=started_at`
     );
     return rows.map(toRun);
+  }
+  async listDatabaseWarnings(resourceId) {
+    const { rows } = await this.#request(
+      `/database_warnings?select=*&resource_id=eq.${encodeURIComponent(resourceId)}`
+    );
+    return rows.map(toDatabaseWarning);
+  }
+  async listDatabaseWarningsForProject(projectId) {
+    const { rows } = await this.#request(
+      `/database_warnings?select=*,resources!inner(project_id)&resources.project_id=eq.${encodeURIComponent(projectId)}&resources.archived=is.false&resources.hidden=is.false&order=severity,title`
+    );
+    return rows.map(toDatabaseWarning);
+  }
+  async replaceDatabaseWarnings(resourceId, warnings, checkedAt) {
+    if (warnings.length > 0) {
+      await this.#request("/database_warnings?on_conflict=resource_id,key", {
+        method: "POST",
+        body: JSON.stringify(warnings.map((w) => ({
+          resource_id: resourceId,
+          key: w.key,
+          category: w.category,
+          severity: w.severity,
+          title: w.title,
+          new_at: w.newAt,
+          checked_at: checkedAt
+        }))),
+        prefer: "resolution=merge-duplicates,return=minimal"
+      });
+    }
+    const gone = encodeURIComponent(`(checked_at.is.null,checked_at.lt."${checkedAt}")`);
+    await this.#request(
+      `/database_warnings?resource_id=eq.${encodeURIComponent(resourceId)}&or=${gone}`,
+      { method: "DELETE", prefer: "return=minimal" }
+    );
   }
   async finishRun(id, result) {
     const at = (/* @__PURE__ */ new Date()).toISOString();
@@ -1166,8 +1197,8 @@ async function checkRuns({ store, now }) {
 
 // ../../packages/core/src/jobs/compute-health.ts
 async function computeHealth(input) {
-  const { project, resources, events, connections, store } = input;
-  const verdict = decide(resources, events, connections);
+  const { project, resources, events, connections, warnings, store } = input;
+  const verdict = decide(resources, events, connections, warnings);
   const changed = verdict.health !== project.health || verdict.reason !== project.healthReason;
   if (changed && store) {
     await store.setProjectHealth(project.id, verdict.health, verdict.reason);
@@ -1184,7 +1215,7 @@ var IN_PROGRESS = /* @__PURE__ */ new Set([
   "deployment.initializing",
   "deployment.building"
 ]);
-function decide(resources, events, connections) {
+function decide(resources, events, connections, warnings = []) {
   const ids = new Set(resources.map((r) => r.id));
   const ordered = [...events].sort(
     (a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt)
@@ -1227,11 +1258,12 @@ function decide(resources, events, connections) {
   if (ciFailure) {
     return { health: "failing", reason: `CI failed: ${ciFailure.title}` };
   }
-  const advisorWarning = ordered.find(
-    (e) => e.type.startsWith("advisor.") && (e.severity === "warning" || e.severity === "critical")
-  );
-  if (advisorWarning) {
-    return { health: "warning", reason: `Advisor: ${advisorWarning.title}` };
+  const [worst] = warnings;
+  if (worst) {
+    return {
+      health: "warning",
+      reason: warnings.length === 1 ? `Database warning: ${worst.title}` : `${warnings.length} database warnings, including ${worst.title}`
+    };
   }
   const broken = connections.filter(
     (c) => c.status === "failing" || c.status === "expired"
@@ -1249,31 +1281,17 @@ var EVENTS_PER_PROJECT = 50;
 async function refreshHealth(store, project, connections, now) {
   const resources = await store.listResourcesForProject(project.id);
   const events = await store.listHealthEventsForProject(project.id, EVENTS_PER_PROJECT);
+  const warnings = await store.listDatabaseWarningsForProject(project.id);
   const used = new Set(resources.map((r) => r.connectionId));
   return await computeHealth({
     project,
     resources,
     events,
+    warnings,
     store,
     now,
     connections: connections.filter((c) => used.has(c.id))
   });
-}
-
-// ../../packages/core/src/view/home.ts
-var HOUR_MS = 60 * 60 * 1e3;
-var DAY_MS2 = 24 * HOUR_MS;
-var EXPIRY_WARNING_DAYS = 14;
-function connectionFlags(connections, now) {
-  return connections.map((connection) => {
-    const daysUntilExpiry = connection.expiresAt === null ? null : Math.floor((Date.parse(connection.expiresAt) - now.getTime()) / DAY_MS2);
-    return {
-      connection,
-      daysUntilExpiry,
-      expiringSoon: daysUntilExpiry !== null && daysUntilExpiry <= EXPIRY_WARNING_DAYS,
-      healthy: connection.status === "ok"
-    };
-  }).sort((a, b) => a.connection.label.localeCompare(b.connection.label));
 }
 
 // ../../packages/core/src/jobs/automations/words.ts
@@ -1296,9 +1314,101 @@ function groupBy(items, keyOf) {
   return groups;
 }
 
+// ../../packages/core/src/jobs/automations/database-check.ts
+var LOOKUP_TIMEOUT_MS = 4e4;
+var MAX_NAMED = 4;
+async function databaseCheck({ store, now, secret }) {
+  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
+  const added = [];
+  const cleared = [];
+  const unread = [];
+  let checked = 0, first = 0, open = 0, paused = 0;
+  const check = async (adapter, database) => {
+    const findings = (await adapter.getAdvisors(database.externalId, signal)).filter((f) => f.level !== "info");
+    const before = new Map((await store.listDatabaseWarnings(database.id)).map((w) => [w.key, w]));
+    const isFirst = before.size > 0 && [...before.values()].every((w) => w.checkedAt === null);
+    const at = now.toISOString();
+    const current = new Map(findings.map((f) => [f.key, {
+      resourceId: database.id,
+      key: f.key,
+      category: f.category,
+      title: f.title,
+      severity: f.level === "error" ? "critical" : "warning",
+      newAt: before.has(f.key) ? before.get(f.key).newAt : isFirst ? null : at,
+      checkedAt: at
+    }]));
+    await store.replaceDatabaseWarnings(database.id, [...current.values()], at);
+    checked++;
+    open += current.size;
+    if (isFirst) {
+      first++;
+      return;
+    }
+    const name = (warning) => ({ database: database.name, warning });
+    added.push(...[...current.values()].filter((w) => !before.has(w.key)).map(name));
+    cleared.push(...[...before.values()].filter((w) => !current.has(w.key)).map(name));
+  };
+  const connections = (await store.listConnections()).filter((c) => c.provider === "supabase");
+  await Promise.all(connections.map(async (connection) => {
+    const databases = (await store.listResources(connection.id)).filter((r) => !r.hidden && !r.archived);
+    if (databases.length === 0) return;
+    try {
+      const token = secret(connection.secretName);
+      if (!token) throw new Error("no token");
+      const adapter = new SupabaseAdapter({ token });
+      const running = new Set((await adapter.listProjects(signal)).filter((p) => p.status === "active_healthy").map((p) => p.externalId));
+      await Promise.all(databases.map(async (database) => {
+        if (!running.has(database.externalId)) {
+          paused++;
+          return;
+        }
+        await check(adapter, database).catch(() => unread.push(database.name));
+      }));
+    } catch {
+      unread.push(...databases.map((d) => d.name));
+    }
+  }));
+  if (checked === 0 && unread.length > 0) throw new Error(`could not read ${unread.sort().join(", ")}`);
+  return {
+    summary: [
+      ...added.length > 0 ? [`${added.length} new: ${named(added)}`] : [],
+      ...cleared.length > 0 ? [`${cleared.length} cleared: ${named(cleared)}`] : [],
+      ...first > 0 ? [`First check of ${plural(first, "database")}`] : [],
+      ...added.length + cleared.length + first === 0 ? ["No changes"] : [],
+      `${plural(open, "open warning")} in ${plural(checked, "database")}`,
+      ...paused > 0 ? [`${paused} not running, so not checked`] : [],
+      ...unread.length > 0 ? [`could not read ${unread.sort().join(", ")}`] : []
+    ].join(" \xB7 ")
+  };
+}
+function named(warnings) {
+  const kinds = [...groupBy(warnings, ({ database, warning }) => `${database}: ${warning.title}`)].sort(([a, x], [b, y]) => rank(x) - rank(y) || a.localeCompare(b)).map(([kind, all]) => all.length > 1 ? `${kind} (${all.length})` : kind);
+  const more = kinds.length - MAX_NAMED;
+  return kinds.slice(0, MAX_NAMED).join(", ") + (more > 0 ? ` and ${plural(more, "more kind")}` : "");
+}
+function rank(warnings) {
+  return warnings[0].warning.severity === "critical" ? 0 : 1;
+}
+
+// ../../packages/core/src/view/home.ts
+var HOUR_MS = 60 * 60 * 1e3;
+var DAY_MS2 = 24 * HOUR_MS;
+var EXPIRY_WARNING_DAYS = 14;
+function connectionFlags(connections, now) {
+  return connections.map((connection) => {
+    const daysUntilExpiry = connection.expiresAt === null ? null : Math.floor((Date.parse(connection.expiresAt) - now.getTime()) / DAY_MS2);
+    return {
+      connection,
+      daysUntilExpiry,
+      expiringSoon: daysUntilExpiry !== null && daysUntilExpiry <= EXPIRY_WARNING_DAYS,
+      healthy: connection.status === "ok"
+    };
+  }).sort((a, b) => a.connection.label.localeCompare(b.connection.label));
+}
+
 // ../../packages/core/src/jobs/automations/morning-brief.ts
 var DAY_MS3 = 24 * 60 * 6e4;
-var LOOKUP_TIMEOUT_MS = 1e4;
+var LOOKUP_TIMEOUT_MS2 = 1e4;
 var MAX_EVENTS = 500;
 var MAX_LISTED = 8;
 var MAX_TITLE = 70;
@@ -1359,7 +1469,7 @@ async function morningBrief({ store, now, secret }) {
 async function openPullRequests(store, secret) {
   const open = [];
   const unread = [];
-  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS2);
   const connections = (await store.listConnections()).filter((c) => c.provider === "github");
   await Promise.all(connections.map(async (connection) => {
     const token = secret(connection.secretName);
@@ -1460,7 +1570,7 @@ function wrap(text, font, size, width) {
 var SESSION_FINISHED = "run.finished";
 var SETTLE_MS = 10 * 6e4;
 var RUN_NOW_MS = 30 * 24 * 60 * 6e4;
-var LOOKUP_TIMEOUT_MS2 = 1e4;
+var LOOKUP_TIMEOUT_MS3 = 1e4;
 var NO_SUMMARY = "Ended without a written summary.";
 var OWN = "own";
 async function finishedSessions(store, since, now, settleMs = SETTLE_MS) {
@@ -1559,7 +1669,7 @@ async function pullRequests(runs, store, secret) {
   const links = runs.flatMap((r) => r.pullRequests.map((p) => ({ repo: r.repo ?? "", ...p }))).sort((a, b) => a.repo.localeCompare(b.repo) || (a.number ?? 0) - (b.number ?? 0));
   if (links.length === 0) return [];
   const tokens = (await store.listConnections()).filter((c) => c.provider === "github").map((c) => secret(c.secretName)).filter((t) => t !== void 0);
-  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS2);
+  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS3);
   return await Promise.all(links.map(async ({ repo, number, url }) => {
     let found = null;
     for (const token of tokens) {
@@ -1590,15 +1700,20 @@ var AUTOMATION_ACTIONS = {
     description: "What needs you, deploys, open PRs and sessions in progress",
     channel: "logs",
     run: morningBrief
+  },
+  "database.check": {
+    description: "New and cleared security and performance warnings",
+    channel: "logs",
+    run: databaseCheck
   }
 };
 async function engineCheck({ store }) {
   const [connections, projects] = await Promise.all([store.listConnections(), store.listProjects()]);
   const down = connections.filter((c) => c.status !== "ok").map((c) => c.label);
   const failing = projects.filter((p) => p.health === "failing").map((p) => p.name);
-  const named = (names) => names.length > 0 ? ` (${names.join(", ")})` : "";
+  const named2 = (names) => names.length > 0 ? ` (${names.join(", ")})` : "";
   return {
-    summary: `${connections.length - down.length} of ${connections.length} connections syncing` + (down.length > 0 ? `, not syncing: ${down.join(", ")}` : "") + ` \xB7 ${failing.length} of ${projects.length} projects failing${named(failing)}`
+    summary: `${connections.length - down.length} of ${connections.length} connections syncing` + (down.length > 0 ? `, not syncing: ${down.join(", ")}` : "") + ` \xB7 ${failing.length} of ${projects.length} projects failing${named2(failing)}`
   };
 }
 

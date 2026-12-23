@@ -44,6 +44,8 @@ export interface AppliedMigration {
 }
 
 export interface AdvisorFinding {
+  /** Names this one finding, the same on every read. */
+  key: string;
   level: "info" | "warning" | "error";
   category: "security" | "performance";
   title: string;
