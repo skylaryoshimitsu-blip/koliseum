@@ -1,0 +1,76 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { LOOKUP_TOOLS, LookupError, lookupLabel, lookUp, type LookupContext } from "../tools.ts";
+
+const ID = "00000000-0000-0000-0000-0000000000e1";
+const KEY = `abc123${"d4".repeat(20)}`;
+
+function context(read: LookupContext["read"]): LookupContext {
+  return { read, secret: (name) => name === "VERCEL_TOKEN_OWN" ? "vercel-token" : undefined, signal: new AbortController().signal };
+}
+const call = (name: string, args: Record<string, unknown> = {}) => ({ id: "1", name, arguments: args });
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("lookUp", () => {
+  it("only ever calls functions that read", async () => {
+    const called: string[] = [];
+    for (const { name } of LOOKUP_TOOLS) {
+      await lookUp(call(name, { project: "Bakery", id: ID }), context(async (fn) => { called.push(fn); return {}; }));
+    }
+    expect(called).toHaveLength(LOOKUP_TOOLS.length);
+    expect(called.every((fn) => fn.startsWith("chat_read_"))).toBe(true);
+  });
+
+  it("tidies what the model asked for before the database sees it", async () => {
+    const read = vi.fn(async () => []);
+    await lookUp(call("recent_activity", { project: " ", kind: "drop table", days: 9999, failed_only: "yes" }), context(read));
+    expect(read).toHaveBeenCalledWith("chat_read_activity", { project: null, kind: null, failed_only: false, days: 90 }, expect.anything());
+  });
+
+  it("hides anything like a key, and keeps links and ids", async () => {
+    const { output } = await lookUp(call("agent_sessions"), context(async () => [{
+      id: ID, summary: `API_KEY=supersecretvalue ${KEY} https://user:hunter2hunter@db.example.com/x https://discord.com/api/webhooks/1/${KEY}`,
+      url: `https://github.com/me/bakery/commit/${"a1".repeat(20)}`, site: "https://zenyra-pipeline-bv0ospx0q-lw-group.vercel.app",
+    }]));
+    expect(output).not.toMatch(new RegExp(`supersecretvalue|hunter2|${KEY}`));
+    expect(output).toContain(ID);
+    expect(output).toContain(`/commit/${"a1".repeat(20)}`);
+    expect(output).toContain("https://zenyra-pipeline-bv0ospx0q-lw-group.vercel.app");
+  });
+
+  it("passes the database's own sentence on, and no other error", async () => {
+    const failing = (error: Error) => lookUp(call("tasks", { project: "Nope" }), context(async () => { throw error; }));
+    expect(await failing(new LookupError("There is no project with that name."))).toEqual({ output: "There is no project with that name.", ok: false });
+    expect((await failing(new Error("connect 10.0.0.1 password"))).output).toBe("That could not be read just now.");
+    expect((await lookUp(call("delete_everything"), context(async () => ({})))).ok).toBe(false);
+  });
+
+  it("reads a build log from Vercel with GET only, and never says which secret it used", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      asked.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`);
+      const body = String(url).includes("/events") ? [{ text: "ok" }, { text: `Error: bad token=${KEY}` }] : { errorMessage: "Build failed", meta: {} };
+      return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    });
+    const { output, ok } = await lookUp(call("build_log", { id: ID }), context(async () => ({
+      deployment: "dpl_1", secret_name: "VERCEL_TOKEN_OWN", project: "Bakery", title: "bakery failed", url: null,
+    })));
+    expect(ok).toBe(true);
+    expect(asked.sort()).toEqual(["GET /v13/deployments/dpl_1", "GET /v3/deployments/dpl_1/events"]);
+    expect(output).toContain("Error: bad token=[hidden]");
+    expect(output).not.toMatch(/VERCEL_TOKEN|vercel-token/);
+  });
+
+  it("does not go to Vercel when the database says no", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const { ok } = await lookUp(call("build_log", { id: ID }), context(async () => { throw new LookupError("Not your own project."); }));
+    expect(ok).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+it("labels a lookup in plain words", () => {
+  expect(lookupLabel(call("recent_activity", { project: "Bakery" }))).toBe("Recent activity: Bakery");
+  expect(lookupLabel(call("made_up"))).toBe("Something unknown");
+});

@@ -10,7 +10,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { ChatLine, ChatModelRow, ChatSpecRow, ConversationRow, MessageRow, MessageStatus } from "@koliseum/core";
+import type { ChatLine, ChatModelRow, ChatSpecRow, ConversationRow, Lookup, MessageRow, MessageStatus } from "@koliseum/core";
 import { stopReply } from "@/app/actions.ts";
 import type { ChatData } from "@/lib/shapes.ts";
 import { createClient } from "@/lib/supabase/client.ts";
@@ -33,6 +33,8 @@ interface Pending {
   question: string | null;
   text: string;
   messageId: string | null;
+  /** What it is looking up, until it writes again. */
+  lookup: string | null;
 }
 
 export function Chat({ data, projects, now }: { data: ChatData; projects: ShellProject[]; now: string }) {
@@ -75,7 +77,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
   async function send(content: string | null) {
     setError(null);
     setDraft("");
-    setPending({ question: content, text: "", messageId: null });
+    setPending({ question: content, text: "", messageId: null, lookup: null });
     let conversationId = conversation?.id ?? null;
     let started = false;
     try {
@@ -102,7 +104,9 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
           conversationId = line.conversationId;
           setPending((p) => p && { ...p, messageId: line.messageId });
         } else if (line.type === "text") {
-          setPending((p) => p && { ...p, text: p.text + line.text });
+          setPending((p) => p && { ...p, text: p.text + line.text, lookup: null });
+        } else if (line.type === "lookup") {
+          setPending((p) => p && { ...p, lookup: line.label });
         }
       }
     } catch (cause) {
@@ -223,7 +227,8 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
             {live ? (
               <div aria-busy="true">
                 <Byline label={modelLabel(models, model)} />
-                {live.text ? <Markdown text={live.text} /> : <Thinking />}
+                {live.text ? <Markdown text={live.text} /> : null}
+                {live.lookup ? <Working text={`Looking up ${live.lookup}…`} /> : live.text ? null : <Working />}
               </div>
             ) : null}
             <div ref={end} />
@@ -314,7 +319,8 @@ function Reply({ message: m, models, source, spec, chatTitle }: {
           ? `${tokens.toLocaleString("en-US")} tokens · ${m.cost_estimated ? "about " : ""}${dollars(m.cost_usd ?? 0)}`
           : undefined}
       />
-      {m.content ? <Markdown text={m.content} /> : m.status === "streaming" ? <Thinking /> : null}
+      {m.content ? <Markdown text={m.content} /> : m.status === "streaming" ? <Working /> : null}
+      {m.lookups.length > 0 ? <Lookups lookups={m.lookups} writing={m.status === "streaming"} /> : null}
       {m.error || ENDED[m.status] ? (
         <p className={`mt-2 mb-0 text-[12px] ${m.error ? "text-bad" : "text-warn"}`}>{m.error ?? ENDED[m.status]}</p>
       ) : null}
@@ -332,8 +338,17 @@ function Byline({ label, detail }: { label: string; detail?: string }) {
   );
 }
 
-function Thinking() {
-  return <p role="status" className="m-0 animate-pulse text-[13px] text-muted">Thinking…</p>;
+function Lookups({ lookups, writing }: { lookups: Lookup[]; writing: boolean }) {
+  return (
+    <p className="mt-2 mb-0 text-[12px] text-faint [overflow-wrap:anywhere]">
+      Looked up: {lookups.map((l) =>
+        l.ok ? l.label : `${l.label} (${l.ok === null ? (writing ? "in progress" : "not finished") : "not available"})`).join(" · ")}
+    </p>
+  );
+}
+
+function Working({ text = "Thinking…" }: { text?: string }) {
+  return <p role="status" className="m-0 animate-pulse text-[13px] text-muted">{text}</p>;
 }
 
 async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<ChatLine> {

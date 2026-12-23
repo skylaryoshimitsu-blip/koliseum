@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ModelEvent, ModelProtocol } from "../../../models.ts";
+import type { ModelEvent, ModelProtocol, ModelRequest } from "../../../models.ts";
 import { createModelsAdapter } from "../index.ts";
 
 /** A provider that streams the given events and remembers what it was sent. */
@@ -21,11 +21,12 @@ function provider(events: { event?: string; data: unknown }[], status = 200) {
 
 async function run(
   protocol: ModelProtocol, baseUrl: string, fake: ReturnType<typeof provider>, options?: Record<string, unknown>,
+  more: Partial<ModelRequest> = {},
 ): Promise<ModelEvent[]> {
   const out: ModelEvent[] = [];
   const adapter = createModelsAdapter(protocol, { baseUrl, apiKey: "test-key", fetch: fake.fetch });
   for await (const event of adapter.stream({
-    model: "some-model", system: "Be brief.", messages: [{ role: "user", content: "Hi" }], maxOutputTokens: 100, options,
+    model: "some-model", system: "Be brief.", messages: [{ role: "user", content: "Hi" }], maxOutputTokens: 100, options, ...more,
   })) out.push(event);
   return out;
 }
@@ -34,8 +35,10 @@ const named = (data: { type: string } & Record<string, unknown>) => ({ event: da
 
 describe("anthropic", () => {
   const events = (stop: string) => [
-    named({ type: "message_start", message: { usage: { input_tokens: 5, cache_read_input_tokens: 40, cache_creation_input_tokens: 7, output_tokens: 1 } } }),
+    named({ type: "message_start", message: { content: [], usage: { input_tokens: 5, cache_read_input_tokens: 40, cache_creation_input_tokens: 7, output_tokens: 1 } } }),
+    named({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } }),
     named({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "hidden" } }),
+    named({ type: "content_block_start", index: 1, content_block: { type: "text", text: "" } }),
     named({ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Hel" } }),
     named({ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "lo" } }),
     named({ type: "message_delta", delta: { stop_reason: stop }, usage: { output_tokens: 12 } }),
@@ -121,5 +124,81 @@ describe("openai-chat", () => {
   it("passes the status of a refused call on", async () => {
     const fake = provider([{ data: { error: { message: "bad key" } } }], 401);
     await expect(run("openai-chat", "https://models.example.com/v1", fake)).rejects.toMatchObject({ status: 401 });
+  });
+});
+
+describe("tools", () => {
+  const tools = [{ name: "tasks", description: "Open tasks.", parameters: { type: "object", properties: {} } }];
+  const call = { id: "c1", name: "tasks", arguments: { project: "Bakery" } };
+  const results = [{ id: "c1", output: "[]", ok: true }];
+  const usage = { input_tokens: 5, output_tokens: 3, total_tokens: 8 };
+
+  /** Asks for a tool, then returns what the second request sent back. */
+  async function twoRounds(protocol: ModelProtocol, events: Parameters<typeof provider>[0]) {
+    const fake = provider(events);
+    const out = await run(protocol, "https://x.example", fake, undefined, { tools });
+    const last = out.find((e) => e.type === "calls");
+    if (last?.type !== "calls") throw new Error("no calls");
+    expect(last.calls).toEqual([call]);
+    expect(out.some((e) => e.type === "stop")).toBe(false);
+    await run(protocol, "https://x.example", fake, undefined, { tools, rounds: [{ asked: last.asked, results }], toolsClosed: true });
+    return fake.sent.map((s) => s.body);
+  }
+
+  it("anthropic: sends the round back as it came, thinking included", async () => {
+    const [first, second] = await twoRounds("anthropic", [
+      named({ type: "message_start", message: { content: [], usage: { input_tokens: 5, output_tokens: 1 } } }),
+      named({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } }),
+      named({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig" } }),
+      named({ type: "content_block_stop", index: 0 }),
+      named({ type: "content_block_start", index: 1, content_block: { type: "text", text: "" } }),
+      named({ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Looking." } }),
+      named({ type: "content_block_stop", index: 1 }),
+      named({ type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "c1", name: "tasks", input: {} } }),
+      named({ type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '{"project":' } }),
+      named({ type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '"Bakery"}' } }),
+      named({ type: "content_block_stop", index: 2 }),
+      named({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 9 } }),
+      named({ type: "message_stop" }),
+    ]);
+    expect(first).toMatchObject({ tools: [{ name: "tasks", input_schema: { type: "object" } }], tool_choice: { type: "auto" } });
+    expect(second).toMatchObject({ tool_choice: { type: "none" } });
+    expect((second!["messages"] as unknown[]).slice(1)).toEqual([
+      { role: "assistant", content: [
+        { type: "thinking", thinking: "", signature: "sig" },
+        { type: "text", text: "Looking." },
+        { type: "tool_use", id: "c1", name: "tasks", input: { project: "Bakery" } },
+      ] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "[]", is_error: false }] },
+    ]);
+  });
+
+  it("openai-responses: sends every output item back, reasoning included", async () => {
+    const output = [
+      { type: "reasoning", id: "r1", summary: [], encrypted_content: "xyz" },
+      { type: "function_call", id: "f1", call_id: "c1", name: "tasks", arguments: '{"project":"Bakery"}' },
+    ];
+    const [first, second] = await twoRounds("openai-responses", [
+      named({ type: "response.completed", response: { incomplete_details: null, output, usage } }),
+    ]);
+    expect(first).toMatchObject({ tools: [{ type: "function", name: "tasks", strict: false }], tool_choice: "auto" });
+    expect(second).toMatchObject({ tool_choice: "none" });
+    expect((second!["input"] as unknown[]).slice(1)).toEqual([...output, { type: "function_call_output", call_id: "c1", output: "[]" }]);
+  });
+
+  it("openai-chat: puts a call together from its pieces", async () => {
+    const piece = (part: unknown) => ({ data: { choices: [{ index: 0, delta: { tool_calls: [part] } }] } });
+    const [first, second] = await twoRounds("openai-chat", [
+      piece({ index: 0, id: "c1", type: "function", function: { name: "tasks", arguments: "" } }),
+      piece({ index: 0, function: { arguments: '{"project":' } }),
+      piece({ index: 0, function: { arguments: '"Bakery"}' } }),
+      { data: { choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] } },
+      { data: "[DONE]" },
+    ]);
+    expect(first).toMatchObject({ tools: [{ type: "function", function: { name: "tasks" } }], tool_choice: "auto" });
+    expect((second!["messages"] as unknown[]).slice(2)).toEqual([
+      { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "tasks", arguments: '{"project":"Bakery"}' } }] },
+      { role: "tool", tool_call_id: "c1", content: "[]" },
+    ]);
   });
 });

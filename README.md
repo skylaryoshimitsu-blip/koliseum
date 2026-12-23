@@ -196,6 +196,15 @@ the screen shows is what the model gets. `private.project_context` builds it.
 For a client's project it holds status, activity titles and links, nothing else.
 "Send to agent as spec" makes a task and a spec approval; nothing starts from it.
 
+Models can look things up while they reply: projects, activity, build logs, agent
+sessions, approvals, tasks and automations. `chat/tools.ts` lists the tools. Each
+one calls a `chat_read_...` function with the owner's own sign-in, never the service
+key, so row level security applies, and those functions decide how little of a
+client's project is shown: status, titles and links. Nothing a model can call
+changes anything. What was looked up is kept in `messages.lookups`, and the monthly
+limit is checked again between lookups. `chat_models.tools` turns this off for a
+model that cannot use tools: set it to `none`.
+
 Old chats come in through `/chat/import`. The export is opened in the browser and
 only its text goes to `import_chats`; `read-export.ts` knows both formats. A chat
 is kept once, by the provider's own id. Search has no index: it took about half a

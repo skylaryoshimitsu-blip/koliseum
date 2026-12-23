@@ -1,0 +1,189 @@
+/**
+ * What a model can look up while it writes a reply.
+ *
+ * Every one only reads. The reads are SQL functions called with the owner's own
+ * sign-in, so the database decides what may be seen, including how little of a
+ * client's project. The build log is the exception: the database says which
+ * deployment may be read, and the log itself comes from Vercel.
+ */
+
+import type { ModelTool, ModelToolCall } from "../adapters/models.ts";
+import { VercelAdapter } from "../adapters/impl/vercel.ts";
+import { keyLines, redact } from "../jobs/automations/deploy-triage.ts";
+
+export interface LookupContext {
+  /** Calls a database function as the signed-in owner. Throws a LookupError in its own words. */
+  read: (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
+  /** A saved secret, by name. */
+  secret: (name: string) => string | undefined;
+  signal: AbortSignal;
+}
+
+/** Its message is written to be read, so the model is given it as it is. */
+export class LookupError extends Error {}
+
+interface ReadTool extends ModelTool {
+  label: (args: Record<string, unknown>) => string;
+  run: (args: Record<string, unknown>, context: LookupContext) => Promise<unknown>;
+}
+
+const LOOKUP_TIMEOUT_MS = 15_000;
+const MAX_OUTPUT = 20_000;
+const LAST_LINES = 25;
+const KINDS = ["deployments", "pull_requests", "commits", "checks"];
+
+const text = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
+const about = (what: string, args: Record<string, unknown>) => {
+  const project = text(args["project"]);
+  return project ? `${what}: ${project.slice(0, 60)}` : what;
+};
+const PROJECT = { type: "string", description: "The project's name. Leave it out for every project." };
+const schema = (properties: Record<string, unknown>, required: string[] = []) =>
+  ({ type: "object", properties, required, additionalProperties: false });
+
+const READ_TOOLS: ReadTool[] = [
+  {
+    name: "projects",
+    description: "Every project with its status and the reason for it, whether each connection to GitHub, Vercel and Supabase is syncing, and how many approvals are waiting. Start here when no project is named.",
+    parameters: schema({}),
+    label: () => "Projects and connections",
+    run: (_, { read, signal }) => read("chat_read_projects", {}, signal),
+  },
+  {
+    name: "project",
+    description: "One project: status, links to its repos, sites and databases, recent activity, open database warnings, open tasks and recent agent sessions.",
+    parameters: schema({ project: { type: "string", description: "The project's name." } }, ["project"]),
+    label: (args) => about("Project", args),
+    run: (args, { read, signal }) => {
+      const project = text(args["project"]);
+      if (!project) throw new LookupError("Name a project.");
+      return read("chat_read_project", { project }, signal);
+    },
+  },
+  {
+    name: "recent_activity",
+    description: "Deployments, pull requests, commits and checks, newest first, with links. Gives each one's id, which build_log needs. Use failed_only to find what broke.",
+    parameters: schema({
+      project: PROJECT,
+      kind: { type: "string", enum: KINDS, description: "Leave it out for all kinds." },
+      failed_only: { type: "boolean" },
+      days: { type: "integer", description: "How far back, 1 to 90. 7 if left out." },
+    }),
+    label: (args) => about("Recent activity", args),
+    run: (args, { read, signal }) => read("chat_read_activity", {
+      project: text(args["project"]),
+      kind: KINDS.find((k) => k === args["kind"]) ?? null,
+      failed_only: args["failed_only"] === true,
+      days: Number.isFinite(args["days"]) ? Math.min(90, Math.max(1, Math.round(args["days"] as number))) : 7,
+    }, signal),
+  },
+  {
+    name: "build_log",
+    description: "Why a deployment failed: the error and the lines of its build log that matter, read from Vercel now. Only for the owner's own projects, not a client's.",
+    parameters: schema({ id: { type: "string", description: "The deployment's id from recent_activity." } }, ["id"]),
+    label: () => "Build log",
+    run: buildLog,
+  },
+  {
+    name: "agent_sessions",
+    description: "The 15 newest coding agent sessions: status, summary, pull requests and cost.",
+    parameters: schema({ project: PROJECT }),
+    label: (args) => about("Agent sessions", args),
+    run: (args, { read, signal }) => read("chat_read_runs", { project: text(args["project"]) }, signal),
+  },
+  {
+    name: "approvals",
+    description: "Approvals waiting for the owner, or with decided true, the latest ones already approved or rejected.",
+    parameters: schema({ decided: { type: "boolean" } }),
+    label: (args) => args["decided"] === true ? "Past approvals" : "Waiting approvals",
+    run: (args, { read, signal }) => read("chat_read_approvals", { decided: args["decided"] === true }, signal),
+  },
+  {
+    name: "tasks",
+    description: "Open tasks, or with closed true, the ones done or cancelled.",
+    parameters: schema({ project: PROJECT, closed: { type: "boolean" } }),
+    label: (args) => about(args["closed"] === true ? "Closed tasks" : "Open tasks", args),
+    run: (args, { read, signal }) =>
+      read("chat_read_tasks", { project: text(args["project"]), closed: args["closed"] === true }, signal),
+  },
+  {
+    name: "automations",
+    description: "The automations: whether each is on, how often it has run cleanly, and its latest runs.",
+    parameters: schema({}),
+    label: () => "Automations",
+    run: (_, { read, signal }) => read("chat_read_automations", {}, signal),
+  },
+];
+
+/** The tools as a model is told about them. */
+export const LOOKUP_TOOLS: ModelTool[] = READ_TOOLS.map(({ name, description, parameters }) =>
+  ({ name, description, parameters }));
+
+export function lookupLabel({ name, arguments: args }: ModelToolCall): string {
+  return READ_TOOLS.find((t) => t.name === name)?.label(args) ?? "Something unknown";
+}
+
+/** Runs one lookup. A failure is an answer too: the model is told, and carries on. */
+export async function lookUp(
+  { name, arguments: args }: ModelToolCall, context: LookupContext,
+): Promise<{ output: string; ok: boolean }> {
+  const tool = READ_TOOLS.find((t) => t.name === name);
+  if (!tool) return { output: "There is no such tool.", ok: false };
+  try {
+    const signal = AbortSignal.any([context.signal, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)]);
+    const output = JSON.stringify(cleaned(await tool.run(args, { ...context, signal })));
+    return {
+      output: output.length > MAX_OUTPUT ? `${output.slice(0, MAX_OUTPUT)}… (cut short; ask for less)` : output,
+      ok: true,
+    };
+  } catch (error) {
+    return { output: error instanceof LookupError ? error.message : "That could not be read just now.", ok: false };
+  }
+}
+
+async function buildLog(args: Record<string, unknown>, { read, secret, signal }: LookupContext): Promise<unknown> {
+  const id = text(args["id"]);
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) throw new LookupError("Use the id of a deployment from recent_activity.");
+  const { deployment, secret_name: secretName, ...which } =
+    await read("chat_read_deployment", { event: id }, signal) as Record<string, string>;
+  const token = secret(secretName!);
+  if (!token) throw new LookupError("The Vercel connection for that project is not set up here.");
+  const vercel = new VercelAdapter({ token });
+  const [details, log] = await Promise.all([
+    vercel.getDeployment(deployment!, signal).catch(() => null),
+    vercel.getBuildLog(deployment!, signal).catch(() => null),
+  ]);
+  if (!details && !log) throw new LookupError("Vercel could not be read just now.");
+  return {
+    ...which,
+    error: details?.errorMessage ?? null,
+    branch: details?.branch ?? null,
+    commit: details?.commitMessage?.split("\n")[0] ?? null,
+    ...(log ? { first_problem_in_log: keyLines(log), end_of_log: lastLines(log) } : { log: "could not be read" }),
+  };
+}
+
+/** Its keys are hidden with everything else in the answer. */
+function lastLines(log: string[]): string[] {
+  return log
+    // deno-lint-ignore no-control-regex
+    .flatMap((chunk) => chunk.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").split("\n"))
+    .filter((line) => line.trim())
+    .slice(-LAST_LINES)
+    .map((line) => line.slice(0, 300));
+}
+
+/** Links to these are kept whole; anywhere else a path can hold a key, so only the host is. */
+const LINK = /(https:\/\/(?:github\.com|vercel\.com|supabase\.com)\/[^\s"?#)]*|https:\/\/[\w.-]+(?![\w.-]|:[^/\s]*@|@))/;
+
+/** Hides anything that looks like a key, everywhere in what was read. */
+function cleaned(value: unknown, key = ""): unknown {
+  if (typeof value === "string") {
+    return key === "id" ? value : value.split(LINK).map((part, i) => i % 2 ? part : redact(part)).join("");
+  }
+  if (Array.isArray(value)) return value.map((v) => cleaned(v));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cleaned(v, k)]));
+  }
+  return value;
+}

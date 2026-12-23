@@ -1,6 +1,6 @@
 /** What a reply cost, from its token counts and the model's price row. */
 
-import type { ModelMessage, ModelUsage } from "../adapters/models.ts";
+import type { ModelUsage } from "../adapters/models.ts";
 import type { ChatModelRow } from "./types.ts";
 
 type Prices = Pick<ChatModelRow,
@@ -22,14 +22,14 @@ export function costUsd(usage: ModelUsage, prices: Prices): number {
 const tokens = (text: string) => Math.ceil(text.length / 3.5);
 
 /**
- * Counts for a reply that ended before the provider gave its own. Whatever the
+ * Counts for a call that ended before the provider gave its own. Whatever the
  * provider did report is kept; written text it had not counted yet is added.
  */
 export function estimateUsage(
-  reported: ModelUsage | null, system: string, history: ModelMessage[], written: string,
+  reported: ModelUsage | null, sent: string[], written: string,
 ): ModelUsage {
   const base = reported ?? {
-    inputTokens: tokens(system) + history.reduce((sum, m) => sum + tokens(m.content), 0),
+    inputTokens: sent.reduce((sum, text) => sum + tokens(text), 0),
     cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0,
   };
   return { ...base, outputTokens: Math.max(base.outputTokens, tokens(written)) };

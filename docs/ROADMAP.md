@@ -34,8 +34,8 @@ reports, the morning brief and the nightly database check.
 
 ## Phase 4: Native chat
 
-**Status: live, not finished.** Left to do: the fix for chats longer than 1,000
-messages, and importing the ChatGPT export once Golden has it.
+**Status: live, not finished.** Left to do: importing the ChatGPT export once
+Golden has it.
 
 Chat with a model picker, projects, tags, search, project context, sending a reply
 to the agent as a spec, and a one-time import of old Claude and ChatGPT chats.
@@ -44,7 +44,9 @@ to the agent as a spec, and a one-time import of old Claude and ChatGPT chats.
 
 ## Phase 4.5: Koliseum tools in chat (after Phase 4's basic chat works)
 
-**Status: not started.** Don't start until Phase 4's chat is done and verified.
+**Status: in progress.** Golden chose to start before the ChatGPT import, which waits
+for the export. Step 1, read tools, is built. Next: action tools with confirm cards,
+then files and screenshots, then starting an agent task.
 
 The chat model gets tools that act on Koliseum itself, through the model-provider adapter's tool calling.
 

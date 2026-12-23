@@ -13,15 +13,32 @@ export class AnthropicModels implements ModelsAdapter {
   }
 
   async *stream(request: ModelRequest): AsyncIterable<ModelEvent> {
-    const stream = await this.#client.messages.create({
+    const { tools, rounds = [] } = request;
+    const stream = this.#client.messages.stream({
       ...request.options,
       model: request.model,
       max_tokens: request.maxOutputTokens,
       system: request.system,
-      messages: request.messages,
+      messages: [
+        ...request.messages,
+        ...rounds.flatMap(({ asked, results }): Anthropic.MessageParam[] => [
+          { role: "assistant", content: asked as Anthropic.ContentBlockParam[] },
+          {
+            role: "user",
+            content: results.map(({ id, output, ok }) => ({
+              type: "tool_result", tool_use_id: id, content: output, is_error: !ok,
+            })),
+          },
+        ]),
+      ],
+      ...(tools ? {
+        tools: tools.map(({ name, description, parameters }) => ({
+          name, description, input_schema: parameters as Anthropic.Tool.InputSchema,
+        })),
+        tool_choice: { type: request.toolsClosed ? "none" : "auto" },
+      } : {}),
       // Each turn resends the whole chat; this bills the repeated part at the cached price.
       cache_control: { type: "ephemeral" },
-      stream: true,
     }, { signal: request.signal });
 
     const usage = { inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0 };
@@ -37,6 +54,7 @@ export class AnthropicModels implements ModelsAdapter {
         yield { type: "usage", usage: { ...usage } };
         if (event.type === "message_delta" && event.delta.stop_reason) {
           const reason = event.delta.stop_reason;
+          if (reason === "tool_use") continue;
           yield {
             type: "stop",
             reason: reason === "refusal" ? "refused"
@@ -46,5 +64,15 @@ export class AnthropicModels implements ModelsAdapter {
         }
       }
     }
+
+    const { stop_reason: ended, content } = await stream.finalMessage();
+    if (ended !== "tool_use") return;
+    yield {
+      type: "calls",
+      calls: content.flatMap((block) => block.type === "tool_use"
+        ? [{ id: block.id, name: block.name, arguments: block.input as Record<string, unknown> }]
+        : []),
+      asked: content,
+    };
   }
 }
