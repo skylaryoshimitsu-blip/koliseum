@@ -340,6 +340,7 @@ var API2 = "https://api.vercel.com";
 var PAGE2 = 100;
 var MAX_PAGES2 = 10;
 var DEPLOYMENTS_PER_PROJECT = 5;
+var LOG_EVENTS = 500;
 var VercelAdapter = class {
   id = "vercel";
   #http;
@@ -395,6 +396,25 @@ var VercelAdapter = class {
       createdAt: new Date(d.created).toISOString(),
       readyAt: d.ready ? new Date(d.ready).toISOString() : null
     }));
+  }
+  async getDeployment(externalId, signal) {
+    const d = await this.#http.getJson(
+      `${API2}/v13/deployments/${encodeURIComponent(externalId)}${this.#teamQuery.replace("&", "?")}`,
+      signal
+    );
+    return {
+      errorMessage: errorSummary(d),
+      branch: d.meta?.["githubCommitRef"] ?? null,
+      commitMessage: d.meta?.["githubCommitMessage"] ?? null,
+      inspectorUrl: d.inspectorUrl ?? null
+    };
+  }
+  async getBuildLog(externalId, signal) {
+    const events = await this.#http.getJson(
+      `${API2}/v3/deployments/${encodeURIComponent(externalId)}/events?direction=backward&follow=0&limit=${LOG_EVENTS}${this.#teamQuery}`,
+      signal
+    );
+    return events.map((e) => e.text ?? e.payload?.text ?? "").reverse();
   }
   /** Names only. Koliseum checks that a variable is present, never its value. */
   async listEnvVarNames(projectExternalId, target, signal) {
@@ -610,33 +630,48 @@ function mapStatus(status) {
 var MAX_LENGTH = 2e3;
 var SUPPRESS_EMBEDS = 1 << 2;
 var TIMEOUT_MS = 1e4;
+var API4 = "https://discord.com/api/v10";
 var DiscordNotifier = class {
   #webhookUrl;
+  #bot;
   #fetch;
   constructor(options) {
     this.#webhookUrl = options.webhookUrl;
+    this.#bot = options.bot;
     this.#fetch = options.fetch ?? ((i, init) => globalThis.fetch(i, init));
   }
   async send(notification) {
     const { channel } = notification.target;
+    const { button } = notification;
     let url;
+    let headers = {};
     try {
-      url = await this.#webhookUrl(channel);
+      if (button) {
+        const bot = await this.#bot?.();
+        url = bot ? `${API4}/channels/${bot.channelId}/messages` : null;
+        if (bot) headers = { authorization: `Bot ${bot.token}` };
+      } else {
+        const webhook = await this.#webhookUrl(channel);
+        url = webhook && `${webhook}?wait=true`;
+      }
     } catch {
       return failed(`could not look up the #${channel} address`);
     }
-    if (!url) return failed(`no address saved for #${channel}`);
+    if (!url) return failed(button ? "the bot is not set up" : `no address saved for #${channel}`);
     const text = [`**${notification.title}**`, notification.body, notification.url].filter(Boolean).join("\n");
     const message = JSON.stringify({
       content: text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH - 1)}\u2026` : text,
       flags: SUPPRESS_EMBEDS,
       // Text from commits and logs must never ping anyone.
-      allowed_mentions: { parse: [] }
+      allowed_mentions: { parse: [] },
+      ...button ? {
+        components: [{ type: 1, components: [{ type: 2, style: 1, label: button.label, custom_id: button.id }] }]
+      } : {}
     });
     try {
-      const response = await this.#fetch(`${url}?wait=true`, {
+      const response = await this.#fetch(url, {
         method: "POST",
-        ...notification.file ? { body: withFile(message, notification.file) } : { headers: { "content-type": "application/json" }, body: message },
+        ...notification.file ? { headers, body: withFile(message, notification.file) } : { headers: { ...headers, "content-type": "application/json" }, body: message },
         signal: AbortSignal.timeout(TIMEOUT_MS)
       });
       if (!response.ok) return failed(`Discord answered ${response.status}`);
@@ -872,6 +907,79 @@ function rank(warnings) {
   return warnings[0].warning.severity === "critical" ? 0 : 1;
 }
 
+// ../../packages/core/src/jobs/automations/deploy-triage.ts
+var RUN_NOW_MS = 30 * 24 * 60 * 6e4;
+var LOOKUP_TIMEOUT_MS2 = 2e4;
+var MAX_EVENTS = 50;
+var MAX_LINES = 6;
+var MAX_LINE = 160;
+async function deployTriage({ event, store, now, secret }) {
+  const since = new Date(now.getTime() - RUN_NOW_MS).toISOString();
+  const failed2 = event ?? (await store.listEventsSince("deployment.error", since, MAX_EVENTS)).sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt))[0];
+  if (!failed2) return { summary: "No failed deploys in the last 30 days" };
+  const { project, target, error } = failed2.payload;
+  const owner = (await store.listProjects()).find((p) => p.id === failed2.projectId);
+  const isClient = owner?.kind === "client";
+  const name = owner?.name ?? project;
+  const { details, lines, unread } = await lookUp(failed2, isClient, store, secret);
+  const reason = redact(details?.errorMessage ?? error ?? "Vercel gave no reason");
+  const fixedSince = (await store.listEventsSince("deployment.ready", failed2.occurredAt, MAX_EVENTS)).some((e) => e.payload["project"] === project && e.payload["target"] === target && Date.parse(e.occurredAt) > Date.parse(failed2.occurredAt));
+  const facts = [
+    `Cause: ${reason}`,
+    ...details?.branch ? [`Branch: ${details.branch}`] : [],
+    ...details?.commitMessage && !isClient ? [`Commit: ${clip(redact(details.commitMessage.split("\n")[0]))}`] : [],
+    ...fixedSince ? [`A later ${target} deploy has worked since.`] : [],
+    ...unread ? ["The build log could not be read."] : []
+  ];
+  const link = details?.inspectorUrl ?? failed2.url;
+  const taskId = await store.saveTask({
+    sourceKey: `${failed2.source}:${failed2.externalId}`,
+    projectId: failed2.projectId,
+    title: `Fix the failed ${target} deploy of ${name}`,
+    spec: [...facts, ...lines.length > 0 ? ["From the build log:", ...lines] : [], ...link ? [link] : []].join("\n")
+  });
+  return {
+    title: `Deploy failed: ${name} (${target})`,
+    summary: `${name} ${target}: ${clip(reason)}`,
+    output: [
+      ...facts,
+      ...lines.length > 0 ? [`\`\`\`
+${lines.join("\n").replaceAll("```", "'''")}
+\`\`\``] : [],
+      ...link ? [link] : []
+    ].join("\n"),
+    button: { label: "Start fix", id: `fix:${taskId}` }
+  };
+}
+async function lookUp(failed2, isClient, store, secret) {
+  const id = failed2.externalId.split(":")[2];
+  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS2);
+  for (const connection of await store.listConnections()) {
+    const token = connection.provider === "vercel" ? secret(connection.secretName) : void 0;
+    if (!token) continue;
+    const vercel = new VercelAdapter({ token });
+    const details = await vercel.getDeployment(id, signal).catch(() => null);
+    if (!details) continue;
+    if (isClient) return { details, lines: [], unread: false };
+    const log = await vercel.getBuildLog(id, signal).catch(() => null);
+    return { details, lines: keyLines(log ?? []), unread: log === null };
+  }
+  return { details: null, lines: [], unread: !isClient };
+}
+var PROBLEM = /\berr(or)?\b|error:|\bfailed\b|\bcannot\b|could not|not found|\bunable to\b|\bexceeded\b|\bmissing\b|\bunexpected\b/i;
+var NOISE = /\b(0|no) errors?\b|^(npm )?warn|\bwarning\b|deprecated/i;
+function keyLines(log) {
+  const lines = log.flatMap((text) => text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").split("\n")).map((l) => l.trimEnd()).filter((l) => l.trim());
+  const first = lines.findIndex((l) => PROBLEM.test(l) && !NOISE.test(l));
+  return first < 0 ? [] : lines.slice(first, first + MAX_LINES).map((l) => clip(redact(l)));
+}
+function redact(text) {
+  return text.replace(/(\/\/[^\s/:@]*:)[^\s/@]+@/g, "$1[hidden]@").replace(/((?:key|token|secret|password|passwd|pwd|auth\w*)["']?\s*[=:]\s*["']?(?:bearer\s+)?)[^\s"',;]{6,}/gi, "$1[hidden]").replace(/\beyJ[\w-]{10,}(?:\.[\w-]+)*/g, "[hidden]").replace(/\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{32,}\b/g, "[hidden]");
+}
+function clip(text) {
+  return text.length > MAX_LINE ? `${text.slice(0, MAX_LINE - 1)}\u2026` : text;
+}
+
 // ../../packages/core/src/view/home.ts
 var HOUR_MS = 60 * 60 * 1e3;
 var DAY_MS = 24 * HOUR_MS;
@@ -890,8 +998,8 @@ function connectionFlags(connections, now) {
 
 // ../../packages/core/src/jobs/automations/morning-brief.ts
 var DAY_MS2 = 24 * 60 * 6e4;
-var LOOKUP_TIMEOUT_MS2 = 1e4;
-var MAX_EVENTS = 500;
+var LOOKUP_TIMEOUT_MS3 = 1e4;
+var MAX_EVENTS2 = 500;
 var MAX_LISTED = 8;
 var MAX_TITLE = 70;
 var GATE = { spec: "Spec", prod_merge: "Prod merge", prod_sql: "Prod SQL" };
@@ -902,8 +1010,8 @@ async function morningBrief({ store, now, secret }) {
     store.listConnections(),
     store.listPendingApprovals(),
     store.listRunningSessions(),
-    store.listEventsSince("deployment.ready", since, MAX_EVENTS),
-    store.listEventsSince("deployment.error", since, MAX_EVENTS),
+    store.listEventsSince("deployment.ready", since, MAX_EVENTS2),
+    store.listEventsSince("deployment.error", since, MAX_EVENTS2),
     openPullRequests(store, secret)
   ]);
   const needsYou = [
@@ -951,7 +1059,7 @@ async function morningBrief({ store, now, secret }) {
 async function openPullRequests(store, secret) {
   const open = [];
   const unread = [];
-  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS2);
+  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS3);
   const connections = (await store.listConnections()).filter((c) => c.provider === "github");
   await Promise.all(connections.map(async (connection) => {
     const token = secret(connection.secretName);
@@ -1051,8 +1159,8 @@ function wrap(text, font, size, width) {
 // ../../packages/core/src/jobs/automations/work-report.ts
 var SESSION_FINISHED = "run.finished";
 var SETTLE_MS = 10 * 6e4;
-var RUN_NOW_MS = 30 * 24 * 60 * 6e4;
-var LOOKUP_TIMEOUT_MS3 = 1e4;
+var RUN_NOW_MS2 = 30 * 24 * 60 * 6e4;
+var LOOKUP_TIMEOUT_MS4 = 1e4;
 var NO_SUMMARY = "Ended without a written summary.";
 var OWN = "own";
 async function finishedSessions(store, since, now, settleMs = SETTLE_MS) {
@@ -1082,7 +1190,7 @@ async function finishedSessions(store, since, now, settleMs = SETTLE_MS) {
   return events.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
 }
 async function workReport({ event, store, now, secret }) {
-  const since = new Date(now.getTime() - RUN_NOW_MS).toISOString();
+  const since = new Date(now.getTime() - RUN_NOW_MS2).toISOString();
   const wanted = event ?? (await finishedSessions(store, since, now, 0)).at(-1);
   if (!wanted) throw new Error("no finished session to report");
   const { sessionId, audience } = wanted.payload;
@@ -1151,7 +1259,7 @@ async function pullRequests(runs, store, secret) {
   const links = runs.flatMap((r) => r.pullRequests.map((p) => ({ repo: r.repo ?? "", ...p }))).sort((a, b) => a.repo.localeCompare(b.repo) || (a.number ?? 0) - (b.number ?? 0));
   if (links.length === 0) return [];
   const tokens = (await store.listConnections()).filter((c) => c.provider === "github").map((c) => secret(c.secretName)).filter((t) => t !== void 0);
-  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS3);
+  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS4);
   return await Promise.all(links.map(async ({ repo, number, url }) => {
     let found = null;
     for (const token of tokens) {
@@ -1187,6 +1295,11 @@ var AUTOMATION_ACTIONS = {
     description: "New and cleared security and performance warnings",
     channel: "logs",
     run: databaseCheck
+  },
+  "deploy.triage": {
+    description: "Why a deploy failed, with a Start fix button",
+    channel: "logs",
+    run: deployTriage
   }
 };
 async function engineCheck({ store }) {
@@ -1295,7 +1408,8 @@ async function execute({ store, notifier, now, secret = () => void 0, actions = 
       title: `${probation ? "PROBATION \xB7 " : ""}${result.title ?? automation.name}`,
       body: result.output ?? result.summary,
       url: null,
-      ...result.file ? { file: result.file } : {}
+      ...result.file ? { file: result.file } : {},
+      ...result.button ? { button: result.button } : {}
     });
     if (!sent.delivered) {
       status = "failed";
@@ -1836,6 +1950,19 @@ var PostgrestStore = class {
       { method: "DELETE", prefer: "return=minimal" }
     );
   }
+  async saveTask(task) {
+    const { rows } = await this.#request("/tasks?on_conflict=source_key&select=id", {
+      method: "POST",
+      body: JSON.stringify({
+        source_key: task.sourceKey,
+        project_id: task.projectId,
+        title: task.title,
+        spec: task.spec
+      }),
+      prefer: "resolution=merge-duplicates,return=representation"
+    });
+    return rows[0].id;
+  }
   async finishRun(id, result) {
     const at = (/* @__PURE__ */ new Date()).toISOString();
     await this.#request(`/runs?id=eq.${encodeURIComponent(id)}`, {
@@ -1852,11 +1979,20 @@ var PostgrestStore = class {
     });
     return rows[0] ?? null;
   }
+  /** The bot's token, from Vault, and its channel. A secret: never log it. */
+  async discordBot() {
+    const { rows } = await this.#request(
+      "/rpc/discord_bot",
+      { method: "POST", body: "{}" }
+    );
+    const { token, channel_id: channelId } = rows[0] ?? {};
+    return token && channelId ? { token, channelId } : null;
+  }
 };
 
 // src/webhook.ts
 var MAX_BODY_BYTES = 5 * 1024 * 1024;
-var LOOKUP_TIMEOUT_MS4 = 5e3;
+var LOOKUP_TIMEOUT_MS5 = 5e3;
 var PROVIDERS = {
   github: { secretName: "GITHUB_WEBHOOK_SECRET", header: "x-hub-signature-256", prefix: "sha256=", algorithm: "SHA-256" },
   vercel: { secretName: "VERCEL_WEBHOOK_SECRET", header: "x-vercel-signature", prefix: "", algorithm: "SHA-1" }
@@ -1901,7 +2037,7 @@ Deno.serve(async (req) => {
       collect: async (resource, connection) => {
         const token = Deno.env.get(connection.secretName);
         if (!token) return [];
-        return await new VercelAdapter({ token }).collectEvents(resource, AbortSignal.timeout(LOOKUP_TIMEOUT_MS4));
+        return await new VercelAdapter({ token }).collectEvents(resource, AbortSignal.timeout(LOOKUP_TIMEOUT_MS5));
       }
     });
     console.log(`webhook-in: ${provider} ${kind} ${result.outcome}: ${result.detail}`);
@@ -1916,7 +2052,7 @@ async function automate(store) {
   try {
     const settings = await store.getSettings();
     if (settings["engine_host"] !== "supabase") return;
-    const notifier = new DiscordNotifier({ webhookUrl: (channel) => store.discordWebhookUrl(channel) });
+    const notifier = new DiscordNotifier({ webhookUrl: (channel) => store.discordWebhookUrl(channel), bot: () => store.discordBot() });
     for (const line of await runAutomations({ store, notifier, now: /* @__PURE__ */ new Date(), secret: (name) => Deno.env.get(name) })) {
       console.log(`webhook-in: automation ${line}`);
     }

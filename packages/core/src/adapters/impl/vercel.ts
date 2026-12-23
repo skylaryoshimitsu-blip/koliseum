@@ -6,12 +6,14 @@
  *
  * Endpoints verified against the published OpenAPI spec: `GET /v10/projects`
  * and `GET /v7/deployments`, which already carries `errorCode` / `errorMessage`
- * so a failed build needs no second request.
+ * so a failed build needs no second request. Triage adds `GET /v13/deployments`
+ * and `GET /v3/deployments/{id}/events` for the branch and the build log.
  */
 
 import type {
   Deployment,
   DeployHostingAdapter,
+  DeploymentDetails,
   DeploymentState,
   DeployProject,
   DeployTarget,
@@ -24,6 +26,8 @@ const PAGE = 100;
 const MAX_PAGES = 10;
 /** How many recent deployments to look at per project. */
 const DEPLOYMENTS_PER_PROJECT = 5;
+/** How much of a build log to read, from its end. */
+const LOG_EVENTS = 500;
 
 interface VcProject {
   id: string;
@@ -47,6 +51,11 @@ interface VcDeployment {
   errorMessage?: string | null;
   inspectorUrl?: string | null;
   meta?: Record<string, string>;
+}
+
+interface VcLogEvent {
+  text?: string;
+  payload?: { text?: string };
 }
 
 export interface VercelAdapterOptions extends HttpClientOptions {
@@ -129,6 +138,27 @@ export class VercelAdapter implements DeployHostingAdapter {
       createdAt: new Date(d.created).toISOString(),
       readyAt: d.ready ? new Date(d.ready).toISOString() : null,
     }));
+  }
+
+  async getDeployment(externalId: string, signal?: AbortSignal): Promise<DeploymentDetails> {
+    const d = await this.#http.getJson<VcDeployment>(
+      `${API}/v13/deployments/${encodeURIComponent(externalId)}${this.#teamQuery.replace("&", "?")}`,
+      signal,
+    );
+    return {
+      errorMessage: errorSummary(d),
+      branch: d.meta?.["githubCommitRef"] ?? null,
+      commitMessage: d.meta?.["githubCommitMessage"] ?? null,
+      inspectorUrl: d.inspectorUrl ?? null,
+    };
+  }
+
+  async getBuildLog(externalId: string, signal?: AbortSignal): Promise<string[]> {
+    const events = await this.#http.getJson<VcLogEvent[]>(
+      `${API}/v3/deployments/${encodeURIComponent(externalId)}/events?direction=backward&follow=0&limit=${LOG_EVENTS}${this.#teamQuery}`,
+      signal,
+    );
+    return events.map((e) => e.text ?? e.payload?.text ?? "").reverse();
   }
 
   /** Names only. Koliseum checks that a variable is present, never its value. */

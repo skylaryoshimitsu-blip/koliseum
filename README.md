@@ -157,10 +157,18 @@ open in `database_warnings`: one row per table, function or setting, deleted onc
 cleared. Project health reads those rows, and Home shows the ones found as new in
 the last seven days. The first check of a database only records what is there.
 
+Failed-deploy triage reads a failed deployment and its build log from Vercel,
+read-only, hides anything that looks like a credential, and files one row in
+`tasks` per deployment. It posts to #approvals as the Koliseum bot, since only a
+bot's message can carry a working button. **Start fix** calls `start_fix`, which
+raises a `spec` approval for that task; nothing starts by itself once approved.
+For a client's project it keeps to Vercel's own reason and never reads the log.
+
 To add one: write the job, then add its row in a migration, switched off. The
 owner switches it on from the Automations screen, which starts its two weeks of
 probation. Channel webhook addresses live in Vault as `discord_logs_webhook` and
-`discord_reports_webhook`.
+`discord_reports_webhook`, with the bot's `discord_bot_token` and
+`discord_approvals_channel_id`.
 
 ## Working rules
 

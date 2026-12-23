@@ -107,6 +107,7 @@ async function execute(
       body: result.output ?? result.summary,
       url: null,
       ...(result.file ? { file: result.file } : {}),
+      ...(result.button ? { button: result.button } : {}),
     });
     if (!sent.delivered) {
       status = "failed";

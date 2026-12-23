@@ -10,7 +10,7 @@
 
 import type {
   Approval, Automation, Connection, ConnectionStatus, DatabaseWarning, Event, Health, Project, Provider,
-  Resource, Run,
+  NewTask, Resource, Run,
   Store, SyncState, Timestamp, TriggerEvent,
 } from "../types.ts";
 import type { FetchLike } from "../adapters/impl/http.ts";
@@ -364,6 +364,17 @@ export class PostgrestStore implements Store {
     );
   }
 
+  async saveTask(task: NewTask): Promise<string> {
+    const { rows } = await this.#request<{ id: string }>("/tasks?on_conflict=source_key&select=id", {
+      method: "POST",
+      body: JSON.stringify({
+        source_key: task.sourceKey, project_id: task.projectId, title: task.title, spec: task.spec,
+      }),
+      prefer: "resolution=merge-duplicates,return=representation",
+    });
+    return rows[0]!.id;
+  }
+
   async finishRun(
     id: string,
     result: { status: "succeeded" | "failed"; summary: string; output: string | null },
@@ -383,5 +394,14 @@ export class PostgrestStore implements Store {
       body: JSON.stringify({ channel }),
     });
     return rows[0] ?? null;
+  }
+
+  /** The bot's token, from Vault, and its channel. A secret: never log it. */
+  async discordBot(): Promise<{ token: string; channelId: string } | null> {
+    const { rows } = await this.#request<{ token: string | null; channel_id: string | null }>(
+      "/rpc/discord_bot", { method: "POST", body: "{}" },
+    );
+    const { token, channel_id: channelId } = rows[0] ?? {};
+    return token && channelId ? { token, channelId } : null;
   }
 }

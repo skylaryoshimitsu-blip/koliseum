@@ -89,7 +89,7 @@ async function automate(store: PostgrestStore): Promise<void> {
   try {
     const settings = await store.getSettings();
     if (settings["engine_host"] !== "supabase") return;
-    const notifier = new DiscordNotifier({ webhookUrl: (channel) => store.discordWebhookUrl(channel) });
+    const notifier = new DiscordNotifier({ webhookUrl: (channel) => store.discordWebhookUrl(channel), bot: () => store.discordBot() });
     for (const line of await runAutomations({ store, notifier, now: new Date(), secret: (name) => Deno.env.get(name) })) {
       console.log(`webhook-in: automation ${line}`);
     }
