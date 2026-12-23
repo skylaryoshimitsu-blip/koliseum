@@ -13,12 +13,13 @@ import { useEffect, useRef, useState } from "react";
 import {
   FILE_LIMITS,
   type ChatCardRow, type ChatLine, type ChatModelRow, type ChatSpecRow, type ConversationRow, type Lookup,
-  type MessageRow, type MessageStatus,
+  type MessageRow, type MessageStatus, type TaskAgentRow,
 } from "@koliseum/core";
 import { stopReply } from "@/app/actions.ts";
 import type { ChatData } from "@/lib/shapes.ts";
 import { createClient } from "@/lib/supabase/client.ts";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/env.ts";
+import { useAgentRecheck } from "./agent-work.tsx";
 import { ChatCard } from "./chat-card.tsx";
 import { DraftFiles, prepareFile, SentFiles, uploadFile, type DraftFile, type ShownFile } from "./chat-files.tsx";
 import { ChatList } from "./chat-list.tsx";
@@ -28,7 +29,6 @@ import { Markdown } from "./markdown.tsx";
 import type { ShellProject } from "./shell.tsx";
 
 const RECHECK_MS = 2_000;
-const AGENT_RECHECK_MS = 20_000;
 
 const ENDED: Partial<Record<MessageStatus, string>> = {
   cut_off: "Cut off before the end. Send “continue” to pick it up.",
@@ -47,7 +47,7 @@ interface Pending {
 
 export function Chat({ data, projects, now }: { data: ChatData; projects: ShellProject[]; now: string }) {
   const router = useRouter();
-  const { conversations, filter, conversation, messages, specs, cards, files, models, providers, spentUsd, capUsd } = data;
+  const { conversations, filter, conversation, messages, specs, cards, agents, files, models, providers, spentUsd, capUsd } = data;
 
   const [model, setModel] = useState(data.selectedModel);
   const [draft, setDraft] = useState("");
@@ -75,14 +75,14 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
   const canRetry = !busy && last?.role === "assistant" && (last.status === "failed" || last.status === "refused");
 
   // A reply still being written from another tab, or from before a reload, or a
-  // run or an agent that a card started. An agent takes a while, so less often.
-  const recheckMs = elsewhere || cards.some((c) => c.run_status === "running" || c.agent_progress === "starting") ? RECHECK_MS
-    : cards.some((c) => c.agent_progress === "started" || c.agent_progress === "running") ? AGENT_RECHECK_MS : null;
+  // run that a card started.
+  const unfinished = elsewhere || cards.some((c) => c.run_status === "running");
   useEffect(() => {
-    if (!recheckMs) return;
-    const timer = setInterval(() => router.refresh(), recheckMs);
+    if (!unfinished) return;
+    const timer = setInterval(() => router.refresh(), RECHECK_MS);
     return () => clearInterval(timer);
-  }, [recheckMs, router]);
+  }, [unfinished, router]);
+  useAgentRecheck([...cards, ...agents].map((a) => a.agent_progress));
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -258,6 +258,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
                   source={conversation?.source ?? "koliseum"}
                   spec={specs.find((s) => s.message_id === m.id)}
                   cards={cards.filter((c) => c.message_id === m.id)}
+                  task={agents.find((t) => t.message_id === m.id)}
                   chatTitle={conversation?.title ?? ""}
                 />
               ))}
@@ -374,17 +375,19 @@ function Question({ text, files }: { text: string; files: ShownFile[] }) {
   );
 }
 
-function Reply({ message: m, models, source, spec, cards, chatTitle }: {
+function Reply({ message: m, models, source, spec, cards, task, chatTitle }: {
   message: MessageRow;
   models: ChatModelRow[];
   source: ConversationRow["source"];
   spec: ChatSpecRow | undefined;
   cards: ChatCardRow[];
+  task: TaskAgentRow | undefined;
   chatTitle: string;
 }) {
   const tokens = (m.input_tokens ?? 0) + (m.cached_input_tokens ?? 0) + (m.cache_write_tokens ?? 0) + (m.output_tokens ?? 0);
-  // A task card is already the way to send this reply on, unless it was put away.
-  const hasTask = cards.some((c) => c.kind === "start" || (c.kind === "task" && c.state === "suggested"));
+  // A task card is already the way to send this reply on, unless it was put away or its spec was rejected.
+  const hasTask = cards.some((c) => c.kind === "start" ||
+    (c.kind === "task" && (c.state === "suggested" || (c.state === "confirmed" && spec?.decision !== "rejected"))));
   return (
     <div>
       <Byline
@@ -398,8 +401,8 @@ function Reply({ message: m, models, source, spec, cards, chatTitle }: {
       {m.error || ENDED[m.status] ? (
         <p className={`mt-2 mb-0 text-[12px] ${m.error ? "text-bad" : "text-warn"}`}>{m.error ?? ENDED[m.status]}</p>
       ) : null}
-      {m.status === "streaming" ? null : cards.map((c) => <ChatCard key={c.id} card={c} />)}
-      {m.content && m.status !== "streaming" && !hasTask ? <SpecAction message={m} spec={spec} chatTitle={chatTitle} /> : null}
+      {m.status === "streaming" ? null : cards.map((c) => <ChatCard key={c.id} card={c} spec={spec} task={task} />)}
+      {m.content && m.status !== "streaming" && !hasTask ? <SpecAction message={m} spec={spec} task={task} chatTitle={chatTitle} /> : null}
     </div>
   );
 }

@@ -11,11 +11,11 @@ import {
   type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type DatabaseWarningRow, type ProjectRow,
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
-  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow,
+  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type TaskAgentRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import {
-  EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
+  AGENT_TASK_DAYS, EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
   type ApprovalView, type AutomationsData, type ChatData, type HomeData, type ProjectDetail,
 } from "./shapes.ts";
 import type { Connection, Project, SyncState } from "@koliseum/core";
@@ -27,7 +27,7 @@ export type { HomeData, ProjectDetail } from "./shapes.ts";
 export async function loadHome(): Promise<HomeData> {
   const supabase = await createClient();
 
-  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs, warnings] =
+  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs, warnings, agents] =
     await Promise.all([
       supabase.from("projects").select("*"),
       supabase.from("resources").select("*").eq("archived", false),
@@ -60,6 +60,12 @@ export async function loadHome(): Promise<HomeData> {
         .limit(1),
       supabase.from("database_warnings").select("*")
         .gte("new_at", new Date(Date.now() - NEW_WARNING_DAYS * 86_400_000).toISOString()),
+      // Approved specs an agent can be started on, or is working on. Old ones drop off.
+      supabase.from("task_agents").select("*")
+        .in("task_status", ["open", "in_progress", "blocked"])
+        .not("agent_repo", "is", null)
+        .gte("changed_at", new Date(Date.now() - AGENT_TASK_DAYS * 86_400_000).toISOString())
+        .order("changed_at", { ascending: false }),
     ]);
 
   const settingsMap: Record<string, unknown> = {};
@@ -70,6 +76,7 @@ export async function loadHome(): Promise<HomeData> {
   const brief = ((briefs.data ?? []) as { output: string | null; started_at: string }[])[0];
 
   return {
+    agents: (agents.data ?? []) as TaskAgentRow[],
     brief: brief?.output ? { output: brief.output, at: brief.started_at } : null,
     warnings: (warnings.data ?? []).map((r) => toDatabaseWarning(r as DatabaseWarningRow)),
     automationNames: Object.fromEntries(
@@ -191,7 +198,7 @@ async function loadMessages(supabase: Awaited<ReturnType<typeof createClient>>, 
 /** The Chat screen, with one conversation open or none. */
 export async function loadChat(id: string | null, filter: ChatFilter): Promise<ChatData> {
   const supabase = await createClient();
-  const [conversations, open, messages, specs, cards, files, models, providers, spend, settings] = await Promise.all([
+  const [conversations, open, messages, specs, cards, agents, files, models, providers, spend, settings] = await Promise.all([
     supabase.rpc("search_chats", { query: filter.query, project: filter.project }),
     id ? supabase.from("conversations").select("*").eq("id", id).maybeSingle() : { data: null },
     id ? loadMessages(supabase, id) : [],
@@ -199,6 +206,9 @@ export async function loadChat(id: string | null, filter: ChatFilter): Promise<C
       ? supabase.from("chat_specs").select("message_id, decision").eq("conversation_id", id).order("created_at", { ascending: false })
       : { data: [] },
     id ? supabase.from("chat_cards").select("*").eq("conversation_id", id).order("created_at") : { data: [] },
+    id
+      ? supabase.from("task_agents").select("*").eq("conversation_id", id).order("changed_at", { ascending: false })
+      : { data: [] },
     id ? supabase.from("message_files").select("*").eq("conversation_id", id).order("position") : { data: [] },
     supabase.from("chat_models").select("*").order("sort"),
     supabase.from("model_providers").select("*").order("created_at").order("id"),
@@ -218,6 +228,7 @@ export async function loadChat(id: string | null, filter: ChatFilter): Promise<C
     messages,
     specs: (specs.data ?? []) as ChatSpecRow[],
     cards: (cards.data ?? []) as ChatCardRow[],
+    agents: (agents.data ?? []) as TaskAgentRow[],
     files: (files.data ?? []) as MessageFileRow[],
     models: modelRows,
     providers: (providers.data ?? []) as ModelProviderRow[],

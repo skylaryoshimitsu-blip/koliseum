@@ -98,6 +98,15 @@ export async function confirmChatAction(cardId: string): Promise<ActionResult> {
   return { ok: true };
 }
 
+/** Starts an agent on an approved spec. The database refuses a second one. */
+export async function startAgent(approvalId: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("start_agent", { approval: approvalId });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/");
+  return { ok: true };
+}
+
 /** Puts a card away without doing anything. */
 export async function dismissChatAction(cardId: string): Promise<ActionResult> {
   const supabase = await createClient();

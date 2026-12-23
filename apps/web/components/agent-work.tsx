@@ -1,0 +1,99 @@
+"use client";
+
+/** Starting an agent on an approved spec, and how it is doing. Shared by Home and Chat. */
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
+import type { AgentProgress, AgentState, RunStatus, TaskAgentRow } from "@koliseum/core";
+import { RunStatusDot } from "./bits.tsx";
+import { startAgent } from "@/app/actions.ts";
+
+const PROGRESS: Record<AgentProgress, { says: string; dot: RunStatus }> = {
+  starting: { says: "Starting…", dot: "running" },
+  started: { says: "Started", dot: "running" },
+  running: { says: "Working on it", dot: "running" },
+  succeeded: { says: "Finished", dot: "succeeded" },
+  failed: { says: "Could not finish", dot: "failed" },
+  cancelled: { says: "Stopped early", dot: "cancelled" },
+  stale: { says: "Went quiet. Open the session to see where it stopped.", dot: "stale" },
+  quiet: { says: "Started, but not heard from. Open the session to see why.", dot: "stale" },
+  refused: { says: "Did not start", dot: "failed" },
+  unclear: { says: "It may have started. Look in Claude Code before trying again.", dot: "stale" },
+};
+
+/** An agent that was started: how it is doing, its session and its pull requests. */
+export function AgentWork({ work }: { work: AgentState }) {
+  const { says, dot } = PROGRESS[work.agent_progress ?? "starting"];
+  const session = work.session_url ?? (work.agent_progress === "unclear" ? "https://claude.ai/code" : null);
+  return (
+    <span role="status" className="flex gap-2 text-[13px]">
+      <RunStatusDot status={dot} />
+      <span className="min-w-0 text-muted [overflow-wrap:anywhere]">
+        <span className="font-semibold text-ink">{says}</span>
+        {work.agent_error ? <span className="block text-bad">{work.agent_error}</span> : null}
+        {work.run_summary ? <span className="block whitespace-pre-line">{work.run_summary}</span> : null}
+        <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 empty:hidden">
+          {work.prs?.map((pr) => <a key={pr.url} href={pr.url} target="_blank" rel="noreferrer">Pull request {pr.number}</a>)}
+          {session ? <a href={session} target="_blank" rel="noreferrer">Open Claude Code</a> : null}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+export const startEffect = (repo: string | null) =>
+  `starts a Claude Code session on ${repo ?? "this project"}, on your Claude plan. ` +
+  "It can open a pull request. It cannot merge or deploy.";
+
+/** Under an approved spec: the button that starts an agent on it, then the agent. */
+export function TaskAgent({ task }: { task: TaskAgentRow }) {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const { agent_progress: progress, agent_repo: repo, task_status: status } = task;
+  if (!repo) return <p className="m-0 text-[12px] text-muted">Agents cannot be started for this project from here.</p>;
+  const canStart = status !== "done" && status !== "cancelled" &&
+    (!progress || !["starting", "started", "running", "succeeded"].includes(progress));
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {progress ? <AgentWork work={task} /> : null}
+      {status === "done" ? <p className="m-0 text-[12px] text-good">Merged. This task is done.</p> : null}
+      {canStart ? (
+        <>
+          {progress ? null : <p className="m-0 text-[12px] text-muted">This {startEffect(repo)}</p>}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              start(async () => {
+                const result = await startAgent(task.approval_id);
+                if (!result.ok) setError(result.error ?? "That did not go through. Try again.");
+                router.refresh();
+              });
+            }}
+            className="rounded-[8px] border-0 bg-accent px-3.5 py-2 text-[13px] font-semibold text-ground disabled:opacity-50"
+          >
+            {busy ? "Starting…" : progress ? "Start another agent" : "Start an agent"}
+          </button>
+        </>
+      ) : null}
+      {error ? <p role="alert" className="m-0 text-[12px] text-bad">{error}</p> : null}
+    </div>
+  );
+}
+
+const STARTING_MS = 2_000;
+const WORKING_MS = 20_000;
+
+/** Looks again while an agent is on its way or working. */
+export function useAgentRecheck(progress: (AgentProgress | null)[]) {
+  const router = useRouter();
+  const every = progress.includes("starting") ? STARTING_MS
+    : progress.some((p) => p === "started" || p === "running") ? WORKING_MS : null;
+  useEffect(() => {
+    if (!every) return;
+    const timer = setInterval(() => router.refresh(), every);
+    return () => clearInterval(timer);
+  }, [every, router]);
+}

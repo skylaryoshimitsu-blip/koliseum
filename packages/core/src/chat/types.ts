@@ -83,7 +83,8 @@ export interface ChatSpecRow {
 }
 
 /** An action a reply suggested, read from what it would act on. Nothing happens until it is confirmed. */
-export interface ChatCardRow {
+/** The agent fields are for a start card. */
+export interface ChatCardRow extends AgentState {
   id: string;
   message_id: string;
   kind: "task" | "approval" | "automation" | "start";
@@ -102,14 +103,28 @@ export interface ChatCardRow {
   notify: "discord" | "home" | "both" | null;
   /** How the run it started went. Null until confirmed. */
   run_status: RunStatus | null;
-  /** Also what the agent of a start card wrote at the end. */
-  run_summary: string | null;
-  /** For a start card: where the agent works, and once confirmed, how it is doing. */
+}
+
+/** Where an agent works, and once started, how it is doing. */
+export interface AgentState {
   agent_repo: string | null;
   agent_progress: AgentProgress | null;
   agent_error: string | null;
   session_url: string | null;
+  run_summary: string | null;
   prs: { number: number; url: string }[] | null;
+}
+
+/** A task whose spec is approved. See `public.task_agents`. */
+export interface TaskAgentRow extends AgentState {
+  approval_id: string;
+  conversation_id: string | null;
+  message_id: string | null;
+  title: string;
+  detail: string | null;
+  project: string | null;
+  task_status: "open" | "in_progress" | "blocked" | "done" | "cancelled";
+  changed_at: Timestamp;
 }
 
 /** See `public.agent_work`. */

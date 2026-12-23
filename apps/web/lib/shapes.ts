@@ -7,11 +7,14 @@
  */
 
 import type {
-  Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState,
+  Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState, TaskAgentRow,
 } from "@koliseum/core";
 
 /** How many events the feed shows. */
 export const FEED_SIZE = 50;
+
+/** How long Home keeps an approved task after its spec was approved or an agent last started. */
+export const AGENT_TASK_DAYS = 14;
 
 /** How many recent agent runs Home shows. */
 export const RUNS_LIMIT = 25;
@@ -41,6 +44,8 @@ export interface HomeData {
   syncStates: SyncState[];
   runs: Run[];
   approvals: ApprovalView[];
+  /** Tasks with an approved spec, not done yet, newest first. */
+  agents: TaskAgentRow[];
   /** Automation names by id, to label their runs. */
   automationNames: Record<string, string>;
   /** The latest morning brief, or null before the first. */
@@ -73,6 +78,8 @@ export interface ChatData {
   specs: ChatSpecRow[];
   /** Actions its replies suggested, in order. */
   cards: ChatCardRow[];
+  /** Tasks its replies made whose spec is approved, newest first. */
+  agents: TaskAgentRow[];
   /** Attached to its messages, in order. */
   files: MessageFileRow[];
   models: ChatModelRow[];
