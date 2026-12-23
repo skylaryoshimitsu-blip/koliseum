@@ -178,10 +178,9 @@ export function Home({ data, now, email }: {
             <div className="flex flex-col gap-4">
               <ConnectionsStrip flags={flags} at={at} />
               <WaitingOnYou approvals={data.approvals} at={at} />
-              <AgentRuns runs={runs} at={at} />
+              <AgentRuns runs={runs} automationNames={data.automationNames} at={at} />
               <Placeholder title="Today" note="Tasks arrive in a later phase." />
               <Placeholder title="AI spend" note="Spend tracking arrives in a later phase." />
-              <Placeholder title="Automations" note="Automations arrive in a later phase." />
             </div>
           </div>
         </>
@@ -377,7 +376,11 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
   );
 }
 
-function AgentRuns({ runs, at }: { runs: RunView[]; at: Date }) {
+function AgentRuns({ runs, automationNames, at }: {
+  runs: RunView[];
+  automationNames: Record<string, string>;
+  at: Date;
+}) {
   const stale = runs.filter(({ run }) => run.status === "stale").length;
   return (
     <Panel
@@ -387,7 +390,7 @@ function AgentRuns({ runs, at }: { runs: RunView[]; at: Date }) {
         ? <span className="text-[12px] text-warn">{stale} stale</span>
         : <span className="text-[12px] text-faint">last {RUNS_LIMIT}</span>}
     >
-      <RunList runs={runs} now={at} />
+      <RunList runs={runs} automationNames={automationNames} now={at} />
     </Panel>
   );
 }

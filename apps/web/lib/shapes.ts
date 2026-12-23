@@ -6,7 +6,9 @@
  * into the browser bundle and fail the build.
  */
 
-import type { Approval, Connection, Project, Resource, Run, StoredEvent, SyncState } from "@koliseum/core";
+import type {
+  Approval, AutomationView, Connection, Project, Resource, Run, StoredEvent, SyncState,
+} from "@koliseum/core";
 
 /** How many events the feed shows. */
 export const FEED_SIZE = 50;
@@ -38,6 +40,13 @@ export interface HomeData {
   syncStates: SyncState[];
   runs: Run[];
   approvals: ApprovalView[];
+  /** Automation names by id, to label their runs. */
+  automationNames: Record<string, string>;
+}
+
+export interface AutomationsData {
+  views: AutomationView[];
+  runsLastDay: number;
 }
 
 export interface ProjectDetail {

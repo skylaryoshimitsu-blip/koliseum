@@ -1,7 +1,7 @@
 /** An in-memory Store, so the jobs can be tested without a database. */
 
 import type {
-  Connection, Event, Health, Project, Resource, Store, SyncState,
+  Automation, Connection, Event, Health, Project, Resource, Run, Store, SyncState, TriggerEvent,
 } from "../../types.ts";
 
 export class FakeStore implements Store {
@@ -104,6 +104,37 @@ export class FakeStore implements Store {
     const p = this.projects.find((x) => x.id === projectId);
     if (p) { p.health = health; p.healthReason = reason; }
   }
+
+  automations: Automation[] = [];
+  triggerEvents: TriggerEvent[] = [];
+  eventsSince: string[] = [];
+  runs: (Run & { key: string })[] = [];
+
+  async listAutomations() { return this.automations; }
+  async listEventsSince(type: string, since: string) {
+    this.eventsSince.push(since);
+    return this.triggerEvents.filter((e) => e.type === type);
+  }
+  async startAutomationRun(automationId: string, key: string, projectId: string | null) {
+    this.#maybeFail("startAutomationRun");
+    if (this.runs.some((r) => r.automationId === automationId && r.key === key)) return null;
+    const run = automationRun({ id: `run_${this.runs.length + 1}`, automationId, projectId, key });
+    this.runs.push(run);
+    return run;
+  }
+  async getRun(id: string) { return this.runs.find((r) => r.id === id) ?? null; }
+  async finishRun(id: string, result: Pick<Run, "summary" | "output"> & { status: Run["status"] }) {
+    Object.assign(this.runs.find((r) => r.id === id)!, result);
+  }
+}
+
+export function automationRun(over: Partial<Run & { key: string }> = {}): Run & { key: string } {
+  return {
+    id: "run_1", taskId: null, projectId: null, kind: "automation", status: "running",
+    source: "engine", claudeSessionId: null, automationId: "a1", repo: null, branch: null,
+    headSha: null, commits: 0, pushes: 0, pullRequests: [], summary: null, output: null,
+    costUsd: null, startedAt: "", finishedAt: null, lastSeenAt: "", key: "manual:1", ...over,
+  };
 }
 
 export function connection(over: Partial<Connection> = {}): Connection {

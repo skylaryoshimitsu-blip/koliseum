@@ -12,5 +12,10 @@ export type { ComputeHealthInput, ComputeHealthResult } from "./compute-health.t
 
 export { refreshHealth } from "./refresh-health.ts";
 
+export { runAutomations, runRequested, onProbation } from "./automations/run-automations.ts";
+export type { RunAutomationsInput } from "./automations/run-automations.ts";
+export { AUTOMATION_ACTIONS } from "./automations/actions.ts";
+export type { AutomationAction } from "./automations/actions.ts";
+
 export { receiveWebhook } from "./receive-webhook.ts";
 export type { ReceiveWebhookInput, ReceiveWebhookResult } from "./receive-webhook.ts";

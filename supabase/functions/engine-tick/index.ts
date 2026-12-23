@@ -259,11 +259,11 @@ function headCommitEvent(repo, c) {
   };
 }
 function checkEvent(repo, sha, c) {
-  const failed = c.conclusion === "failure" || c.conclusion === "timed_out";
+  const failed2 = c.conclusion === "failure" || c.conclusion === "timed_out";
   return {
     source: "github",
     type: "ci.result",
-    severity: failed ? "critical" : "info",
+    severity: failed2 ? "critical" : "info",
     title: `${repo.name}: ${c.name} ${c.conclusion}`,
     url: c.url,
     externalId: `github:ci:${repo.externalId}:${sha}:${c.name}:${c.id}`,
@@ -437,12 +437,12 @@ var VercelAdapter = class {
   }
 };
 function deploymentEvent(project, d) {
-  const failed = d.state === "error";
+  const failed2 = d.state === "error";
   return {
     source: "vercel",
     type: `deployment.${d.state}`,
-    severity: failed ? "critical" : "info",
-    title: failed ? `${project} ${d.target} deploy failed: ${d.reason ?? "no reason given"}` : `${project} ${d.target} deploy ${d.state}`,
+    severity: failed2 ? "critical" : "info",
+    title: failed2 ? `${project} ${d.target} deploy failed: ${d.reason ?? "no reason given"}` : `${project} ${d.target} deploy ${d.state}`,
     url: d.url,
     externalId: `vercel:deployment:${d.externalId}:${d.state}`,
     occurredAt: d.readyAt ?? d.createdAt,
@@ -615,6 +615,51 @@ function mapStatus(status) {
   return known.includes(lower) ? lower : "unknown";
 }
 
+// ../../packages/core/src/adapters/impl/discord.ts
+var MAX_LENGTH = 2e3;
+var SUPPRESS_EMBEDS = 1 << 2;
+var TIMEOUT_MS = 1e4;
+var DiscordNotifier = class {
+  #webhookUrl;
+  #fetch;
+  constructor(options) {
+    this.#webhookUrl = options.webhookUrl;
+    this.#fetch = options.fetch ?? ((i, init) => globalThis.fetch(i, init));
+  }
+  async send(notification) {
+    const { channel } = notification.target;
+    let url;
+    try {
+      url = await this.#webhookUrl(channel);
+    } catch {
+      return failed(`could not look up the #${channel} address`);
+    }
+    if (!url) return failed(`no address saved for #${channel}`);
+    const text = [`**${notification.title}**`, notification.body, notification.url].filter(Boolean).join("\n");
+    try {
+      const response = await this.#fetch(`${url}?wait=true`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          content: text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH - 1)}\u2026` : text,
+          flags: SUPPRESS_EMBEDS,
+          // Text from commits and logs must never ping anyone.
+          allowed_mentions: { parse: [] }
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS)
+      });
+      if (!response.ok) return failed(`Discord answered ${response.status}`);
+      const { id } = await response.json();
+      return { delivered: true, externalId: id ?? null, error: null };
+    } catch {
+      return failed("could not reach Discord");
+    }
+  }
+};
+function failed(error) {
+  return { delivered: false, externalId: null, error };
+}
+
 // ../../packages/core/src/store/rows.ts
 var toConnection = (r) => ({
   id: r.id,
@@ -657,6 +702,49 @@ var toEvent = (r) => ({
   externalId: r.external_id,
   occurredAt: r.occurred_at,
   payload: r.payload ?? {}
+});
+var toRun = (r) => ({
+  id: r.id,
+  taskId: r.task_id,
+  projectId: r.project_id,
+  kind: r.kind,
+  status: r.status,
+  source: r.source,
+  claudeSessionId: r.claude_session_id,
+  automationId: r.automation_id,
+  repo: r.repo,
+  branch: r.branch,
+  headSha: r.head_sha,
+  commits: r.commits,
+  pushes: r.pushes,
+  pullRequests: r.prs ?? [],
+  summary: r.summary,
+  output: r.output,
+  costUsd: r.cost_usd,
+  startedAt: r.started_at,
+  finishedAt: r.finished_at,
+  lastSeenAt: r.last_seen_at
+});
+function toTrigger(r) {
+  switch (r.trigger_kind) {
+    case "event":
+      return { kind: "event", type: r.trigger.type ?? "", filters: r.trigger.filters ?? {} };
+    case "schedule":
+      return { kind: "schedule", cron: r.trigger.cron ?? "" };
+    case "manual":
+      return { kind: "manual" };
+  }
+}
+var toAutomation = (r) => ({
+  id: r.id,
+  name: r.name,
+  trigger: toTrigger(r),
+  action: r.action,
+  gate: r.gate,
+  notify: r.notify,
+  enabled: r.enabled,
+  enabledAt: r.enabled_at,
+  probationUntil: r.probation_until
 });
 
 // ../../packages/core/src/store/postgrest.ts
@@ -864,6 +952,50 @@ var PostgrestStore = class {
       }),
       prefer: "return=minimal"
     });
+  }
+  async listAutomations() {
+    const { rows } = await this.#request("/automations?select=*&order=created_at");
+    return rows.map(toAutomation);
+  }
+  async listEventsSince(type, since, limit) {
+    const { rows } = await this.#request(
+      `/events?select=*,resources(project_id)&type=eq.${encodeURIComponent(type)}&created_at=gte.${encodeURIComponent(since)}&order=created_at.desc&limit=${limit}`
+    );
+    return rows.map((r) => ({ ...toEvent(r), projectId: r.resources?.project_id ?? null }));
+  }
+  async startAutomationRun(automationId, triggerKey, projectId) {
+    const { rows } = await this.#request("/runs?on_conflict=automation_id,trigger_key", {
+      method: "POST",
+      body: JSON.stringify({
+        kind: "automation",
+        source: "engine",
+        automation_id: automationId,
+        trigger_key: triggerKey,
+        project_id: projectId
+      }),
+      prefer: "resolution=ignore-duplicates,return=representation"
+    });
+    return rows[0] ? toRun(rows[0]) : null;
+  }
+  async getRun(id) {
+    const { rows } = await this.#request(`/runs?select=*&id=eq.${encodeURIComponent(id)}`);
+    return rows[0] ? toRun(rows[0]) : null;
+  }
+  async finishRun(id, result) {
+    const at = (/* @__PURE__ */ new Date()).toISOString();
+    await this.#request(`/runs?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ ...result, finished_at: at, last_seen_at: at }),
+      prefer: "return=minimal"
+    });
+  }
+  /** A Discord channel's webhook address, from Vault. A secret: never log it. */
+  async discordWebhookUrl(channel) {
+    const { rows } = await this.#request("/rpc/discord_webhook_url", {
+      method: "POST",
+      body: JSON.stringify({ channel })
+    });
+    return rows[0] ?? null;
   }
 };
 
@@ -1084,6 +1216,144 @@ async function refreshHealth(store, project, connections, now) {
   });
 }
 
+// ../../packages/core/src/jobs/automations/actions.ts
+var AUTOMATION_ACTIONS = {
+  "engine.check": {
+    description: "Connections syncing and projects failing",
+    channel: "logs",
+    run: engineCheck
+  }
+};
+async function engineCheck({ store }) {
+  const [connections, projects] = await Promise.all([store.listConnections(), store.listProjects()]);
+  const down = connections.filter((c) => c.status !== "ok").map((c) => c.label);
+  const failing = projects.filter((p) => p.health === "failing").map((p) => p.name);
+  const named = (names) => names.length > 0 ? ` (${names.join(", ")})` : "";
+  return {
+    summary: `${connections.length - down.length} of ${connections.length} connections syncing` + (down.length > 0 ? `, not syncing: ${down.join(", ")}` : "") + ` \xB7 ${failing.length} of ${projects.length} projects failing${named(failing)}`
+  };
+}
+
+// ../../packages/core/src/jobs/automations/cron.ts
+var MANILA_OFFSET_MS = 8 * 60 * 6e4;
+var MINUTE_MS = 6e4;
+var LOOK_BACK_MINUTES = 32 * 24 * 60;
+var LIMITS = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 6]];
+function lastOccurrence(cron, now) {
+  const fields = cron.trim().split(/\s+/);
+  if (fields.length !== 5) throw new Error(`"${cron}" is not a five-field schedule`);
+  const [minutes, hours, days, months, weekdays] = fields.map((f, i) => allowed(f, i));
+  const eitherDay = fields[2] !== "*" && fields[4] !== "*";
+  const latest = Math.floor((now.getTime() + MANILA_OFFSET_MS) / MINUTE_MS) * MINUTE_MS;
+  for (let i = 0; i <= LOOK_BACK_MINUTES; i++) {
+    const at = new Date(latest - i * MINUTE_MS);
+    if (!minutes.has(at.getUTCMinutes()) || !hours.has(at.getUTCHours())) continue;
+    if (!months.has(at.getUTCMonth() + 1)) continue;
+    const day = days.has(at.getUTCDate());
+    const weekday = weekdays.has(at.getUTCDay());
+    if (eitherDay ? day || weekday : day && weekday) {
+      return new Date(at.getTime() - MANILA_OFFSET_MS);
+    }
+  }
+  return null;
+}
+function allowed(field, index) {
+  const [min, max] = LIMITS[index];
+  const out = /* @__PURE__ */ new Set();
+  for (const part of field.split(",")) {
+    const match = /^(?:\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/.exec(part);
+    if (!match) throw new Error(`"${field}" is not a valid schedule field`);
+    const step = match[3] === void 0 ? 1 : Number(match[3]);
+    const from = match[1] === void 0 ? min : Number(match[1]);
+    const to = match[2] !== void 0 ? Number(match[2]) : match[1] === void 0 || match[3] !== void 0 ? max : from;
+    if (step < 1 || from < min || to > max || from > to) {
+      throw new Error(`"${field}" is out of range`);
+    }
+    for (let n = from; n <= to; n += step) out.add(n);
+  }
+  return out;
+}
+
+// ../../packages/core/src/jobs/automations/run-automations.ts
+var DAY_MS2 = 24 * 60 * 6e4;
+var EVENTS_PER_PASS = 50;
+async function runAutomations(input) {
+  const { store, now } = input;
+  const lines = [];
+  for (const automation of await store.listAutomations()) {
+    if (!automation.enabled || automation.enabledAt === null) continue;
+    try {
+      for (const { key, event } of await due(store, automation, automation.enabledAt, now)) {
+        const run = await store.startAutomationRun(automation.id, key, event?.projectId ?? null);
+        if (run) lines.push(await execute(input, automation, run, event));
+      }
+    } catch (error) {
+      lines.push(`${automation.name}: could not run: ${messageOf2(error)}`);
+    }
+  }
+  return lines;
+}
+async function runRequested(input, runId) {
+  const run = await input.store.getRun(runId);
+  if (run === null || run.status !== "running") return `run ${runId}: nothing to do`;
+  const automation = (await input.store.listAutomations()).find((a) => a.id === run.automationId);
+  if (!automation) return `run ${runId}: not an automation's run`;
+  return await execute(input, automation, run, null);
+}
+function onProbation(automation, now) {
+  return automation.probationUntil === null || Date.parse(automation.probationUntil) > now.getTime();
+}
+async function due(store, automation, enabledAt, now) {
+  const { trigger } = automation;
+  if (trigger.kind === "schedule") {
+    const at = lastOccurrence(trigger.cron, now);
+    if (at === null || at.getTime() < Date.parse(enabledAt)) return [];
+    return [{ key: `schedule:${at.toISOString()}`, event: null }];
+  }
+  if (trigger.kind === "event") {
+    const since = new Date(Math.max(Date.parse(enabledAt), now.getTime() - DAY_MS2)).toISOString();
+    const events = await store.listEventsSince(trigger.type, since, EVENTS_PER_PASS);
+    return events.filter((e) => Object.entries(trigger.filters).every(([k, v]) => e.payload[k] === v)).reverse().map((event) => ({ key: `event:${event.source}:${event.externalId}`, event }));
+  }
+  return [];
+}
+async function execute({ store, notifier, now, actions = AUTOMATION_ACTIONS }, automation, run, event) {
+  const action = Object.hasOwn(actions, automation.action) ? actions[automation.action] : void 0;
+  let status = "succeeded";
+  let result;
+  try {
+    if (!action) throw new Error(`no job named ${automation.action}`);
+    if (automation.gate !== "none") throw new Error(`its ${automation.gate} gate is not built yet`);
+    result = await action.run({ automation, event, store, now });
+  } catch (error) {
+    status = "failed";
+    result = { summary: `Failed: ${messageOf2(error)}` };
+  }
+  const probation = onProbation(automation, now);
+  if (status === "failed" || probation || automation.notify !== "home") {
+    const sent = await notifier.send({
+      target: { channel: status === "failed" ? "logs" : action?.channel ?? "logs" },
+      severity: status === "failed" ? "critical" : "info",
+      title: `${probation ? "PROBATION \xB7 " : ""}${automation.name}`,
+      body: result.output ?? result.summary,
+      url: null
+    });
+    if (!sent.delivered) {
+      status = "failed";
+      result = { ...result, summary: `${result.summary} \xB7 Discord post failed: ${sent.error}` };
+    }
+  }
+  await store.finishRun(run.id, {
+    status,
+    summary: result.summary,
+    output: result.output ?? null
+  });
+  return `${automation.name}: ${status}: ${result.summary}`;
+}
+function messageOf2(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
 // src/main.ts
 var DEFAULT_QUIET_AFTER_DAYS = 90;
 Deno.serve(async (req) => {
@@ -1103,6 +1373,13 @@ Deno.serve(async (req) => {
   if (engineHost !== "supabase") {
     console.log(`engine-tick: engine_host is ${engineHost || "unset"}, not supabase \u2014 exiting`);
     return json(200, { ok: true, skipped: true, engineHost });
+  }
+  const notifier = new DiscordNotifier({ webhookUrl: (channel) => store.discordWebhookUrl(channel) });
+  const body = await req.json().catch(() => null);
+  if (typeof body?.automation_run === "string") {
+    const line = await runRequested({ store, notifier, now: /* @__PURE__ */ new Date() }, body.automation_run);
+    console.log(`engine-tick: automation ${line}`);
+    return json(200, { ok: true, automation: line });
   }
   const quietAfterDays = Number(settings["quiet_after_days"] ?? DEFAULT_QUIET_AFTER_DAYS);
   const now = /* @__PURE__ */ new Date();
@@ -1135,9 +1412,16 @@ Deno.serve(async (req) => {
   try {
     staleRuns = await checkRuns({ store, now });
   } catch (error) {
-    staleRuns = `failed: ${messageOf2(error)}`;
+    staleRuns = `failed: ${messageOf3(error)}`;
   }
   console.log(`engine-tick: runs marked stale: ${staleRuns}`);
+  let automations;
+  try {
+    automations = await runAutomations({ store, notifier, now: /* @__PURE__ */ new Date() });
+  } catch (error) {
+    automations = [`could not run: ${messageOf3(error)}`];
+  }
+  for (const line of automations) console.log(`engine-tick: automation ${line}`);
   const ms = Date.now() - started;
   console.log(`engine-tick: done in ${ms}ms across ${connections.length} connection(s)`);
   return json(200, {
@@ -1145,7 +1429,8 @@ Deno.serve(async (req) => {
     ms,
     connections: summaries,
     projects: healthLines,
-    staleRuns
+    staleRuns,
+    automations
   });
 });
 async function recomputeHealth(store, connections, now) {
@@ -1154,7 +1439,7 @@ async function recomputeHealth(store, connections, now) {
   try {
     projects = await store.listProjects();
   } catch (error) {
-    lines.push(`health: could not list projects: ${messageOf2(error)}`);
+    lines.push(`health: could not list projects: ${messageOf3(error)}`);
     return lines;
   }
   for (const project of projects) {
@@ -1164,7 +1449,7 @@ async function recomputeHealth(store, connections, now) {
         `health: ${project.name} = ${result.health}` + (result.changed ? " (changed)" : "") + (result.reason ? ` \u2014 ${result.reason}` : "")
       );
     } catch (error) {
-      lines.push(`health: ${project.name} failed: ${messageOf2(error)}`);
+      lines.push(`health: ${project.name} failed: ${messageOf3(error)}`);
     }
   }
   return lines;
@@ -1199,7 +1484,7 @@ async function secretMatches(url, serviceKey, presented) {
     return false;
   }
 }
-function messageOf2(error) {
+function messageOf3(error) {
   return error instanceof Error ? error.message : String(error);
 }
 function json(status, body) {

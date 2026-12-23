@@ -3,6 +3,7 @@
 export { GitHubAdapter } from "./github.ts";
 export { VercelAdapter, type VercelAdapterOptions } from "./vercel.ts";
 export { SupabaseAdapter, advisorSeverity } from "./supabase.ts";
+export { DiscordNotifier, type DiscordNotifierOptions } from "./discord.ts";
 export {
   HttpClient,
   AdapterAuthError,

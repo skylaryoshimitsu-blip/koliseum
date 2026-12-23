@@ -5,9 +5,9 @@
  * content area. Home and the project page both render inside it so the rail is
  * always present.
  *
- * Nav items for features later phases add (Chat, Agent runs, Automations, and
- * a Settings page) are shown but visibly inert, the same way the Home panels
- * for those phases are quiet placeholders. Home and Projects are live.
+ * Nav items for features later phases add (Chat, Agent runs, and a Settings
+ * page) are shown but visibly inert, the same way the Home panels
+ * for those phases are quiet placeholders.
  */
 
 import Link from "next/link";
@@ -30,7 +30,6 @@ export interface EngineStatus {
 const LATER = [
   { key: "chat", label: "Chat" },
   { key: "agent-runs", label: "Agent runs" },
-  { key: "automations", label: "Automations" },
   { key: "settings", label: "Settings" },
 ] as const;
 
@@ -87,6 +86,7 @@ export function Shell({
 
         <NavLink href="/" label="Home" active={onHome} />
         <NavLink href="/" label="Projects" active={onProject} />
+        <NavLink href="/automations" label="Automations" active={pathname === "/automations"} />
 
         {LATER.map((item) => (
           <span

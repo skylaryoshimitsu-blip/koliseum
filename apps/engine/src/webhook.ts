@@ -12,9 +12,9 @@
  * It only ever reads from the providers: one lookup, for why a deploy failed.
  */
 
-import { VercelAdapter } from "../../../packages/core/src/adapters/impl/index.ts";
+import { DiscordNotifier, VercelAdapter } from "../../../packages/core/src/adapters/impl/index.ts";
 import { signatureMatches } from "../../../packages/core/src/adapters/impl/signature.ts";
-import { receiveWebhook } from "../../../packages/core/src/jobs/index.ts";
+import { receiveWebhook, runAutomations } from "../../../packages/core/src/jobs/index.ts";
 import { PostgrestStore } from "../../../packages/core/src/store/postgrest.ts";
 
 /** Far above a normal delivery; anything larger is left to the sync. */
@@ -60,12 +60,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const kind = req.headers.get("x-github-event") ?? "";
+  const store = new PostgrestStore({ url, serviceKey });
   try {
     const result = await receiveWebhook({
       provider,
       kind,
       delivery,
-      store: new PostgrestStore({ url, serviceKey }),
+      store,
       now: new Date(),
       collect: async (resource, connection) => {
         const token = Deno.env.get(connection.secretName);
@@ -75,12 +76,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
       },
     });
     console.log(`webhook-in: ${provider} ${kind} ${result.outcome}: ${result.detail}`);
+    if (result.outcome === "stored") EdgeRuntime.waitUntil(automate(store));
     return json(200, { ok: true, outcome: result.outcome });
   } catch (error) {
     console.log(`webhook-in: ${provider} ${kind} failed: ${error instanceof Error ? error.message : String(error)}`);
     return json(500, { ok: false, error: "could not store the event" });
   }
 });
+
+/** Runs what the new event sets off, after the sender has had its answer. */
+async function automate(store: PostgrestStore): Promise<void> {
+  try {
+    const settings = await store.getSettings();
+    if (settings["engine_host"] !== "supabase") return;
+    const notifier = new DiscordNotifier({ webhookUrl: (channel) => store.discordWebhookUrl(channel) });
+    for (const line of await runAutomations({ store, notifier, now: new Date() })) {
+      console.log(`webhook-in: automation ${line}`);
+    }
+  } catch (error) {
+    console.log(`webhook-in: automations failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {

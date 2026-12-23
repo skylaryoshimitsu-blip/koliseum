@@ -12,12 +12,15 @@
  */
 
 import {
+  DiscordNotifier,
   GitHubAdapter,
   SupabaseAdapter,
   VercelAdapter,
 } from "../../../packages/core/src/adapters/impl/index.ts";
 import { PostgrestStore } from "../../../packages/core/src/store/postgrest.ts";
-import { checkRuns, refreshHealth, syncProject } from "../../../packages/core/src/jobs/index.ts";
+import {
+  checkRuns, refreshHealth, runAutomations, runRequested, syncProject,
+} from "../../../packages/core/src/jobs/index.ts";
 import type {
   Connection,
   Store,
@@ -49,6 +52,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (engineHost !== "supabase") {
     console.log(`engine-tick: engine_host is ${engineHost || "unset"}, not supabase — exiting`);
     return json(200, { ok: true, skipped: true, engineHost });
+  }
+
+  // 2b. Run now on the dashboard asks for one automation, without a sync.
+  const notifier = new DiscordNotifier({ webhookUrl: (channel) => store.discordWebhookUrl(channel) });
+  const body = (await req.json().catch(() => null)) as { automation_run?: unknown } | null;
+  if (typeof body?.automation_run === "string") {
+    const line = await runRequested({ store, notifier, now: new Date() }, body.automation_run);
+    console.log(`engine-tick: automation ${line}`);
+    return json(200, { ok: true, automation: line });
   }
 
   const quietAfterDays = Number(settings["quiet_after_days"] ?? DEFAULT_QUIET_AFTER_DAYS);
@@ -102,6 +114,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
   console.log(`engine-tick: runs marked stale: ${staleRuns}`);
 
+  // 6. Run the automations that are due, on what the sync just stored.
+  let automations: string[];
+  try {
+    automations = await runAutomations({ store, notifier, now: new Date() });
+  } catch (error) {
+    automations = [`could not run: ${messageOf(error)}`];
+  }
+  for (const line of automations) console.log(`engine-tick: automation ${line}`);
+
   const ms = Date.now() - started;
   console.log(`engine-tick: done in ${ms}ms across ${connections.length} connection(s)`);
 
@@ -111,6 +132,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     connections: summaries,
     projects: healthLines,
     staleRuns,
+    automations,
   });
 });
 

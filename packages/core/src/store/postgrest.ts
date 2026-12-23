@@ -9,14 +9,14 @@
  */
 
 import type {
-  Connection, ConnectionStatus, Event, Health, Project, Provider, Resource, Store,
-  SyncState, Timestamp,
+  Automation, Connection, ConnectionStatus, Event, Health, Project, Provider, Resource, Run,
+  Store, SyncState, Timestamp, TriggerEvent,
 } from "../types.ts";
 import type { FetchLike } from "../adapters/impl/http.ts";
 import {
-  toConnection, toEvent, toProject, toResource,
-  type ConnectionRow, type EventRow, type ProjectRow, type ResourceRow,
-  type SyncStateRow,
+  toAutomation, toConnection, toEvent, toProject, toResource, toRun,
+  type AutomationRow, type ConnectionRow, type EventRow, type ProjectRow, type ResourceRow,
+  type RunRow, type SyncStateRow,
 } from "./rows.ts";
 
 /** What computeHealth looks at, besides advisor warnings. */
@@ -265,5 +265,61 @@ export class PostgrestStore implements Store {
       }),
       prefer: "return=minimal",
     });
+  }
+
+  async listAutomations(): Promise<Automation[]> {
+    const { rows } = await this.#request<AutomationRow>("/automations?select=*&order=created_at");
+    return rows.map(toAutomation);
+  }
+
+  async listEventsSince(type: string, since: Timestamp, limit: number): Promise<TriggerEvent[]> {
+    // The project comes from the resource; events.project_id is often null.
+    const { rows } = await this.#request<
+      EventRow & { resources: { project_id: string | null } | null }
+    >(
+      `/events?select=*,resources(project_id)&type=eq.${encodeURIComponent(type)}` +
+        `&created_at=gte.${encodeURIComponent(since)}&order=created_at.desc&limit=${limit}`,
+    );
+    return rows.map((r) => ({ ...toEvent(r), projectId: r.resources?.project_id ?? null }));
+  }
+
+  async startAutomationRun(
+    automationId: string, triggerKey: string, projectId: string | null,
+  ): Promise<Run | null> {
+    const { rows } = await this.#request<RunRow>("/runs?on_conflict=automation_id,trigger_key", {
+      method: "POST",
+      body: JSON.stringify({
+        kind: "automation", source: "engine", automation_id: automationId,
+        trigger_key: triggerKey, project_id: projectId,
+      }),
+      prefer: "resolution=ignore-duplicates,return=representation",
+    });
+    return rows[0] ? toRun(rows[0]) : null;
+  }
+
+  async getRun(id: string): Promise<Run | null> {
+    const { rows } = await this.#request<RunRow>(`/runs?select=*&id=eq.${encodeURIComponent(id)}`);
+    return rows[0] ? toRun(rows[0]) : null;
+  }
+
+  async finishRun(
+    id: string,
+    result: { status: "succeeded" | "failed"; summary: string; output: string | null },
+  ): Promise<void> {
+    const at = new Date().toISOString();
+    await this.#request(`/runs?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ ...result, finished_at: at, last_seen_at: at }),
+      prefer: "return=minimal",
+    });
+  }
+
+  /** A Discord channel's webhook address, from Vault. A secret: never log it. */
+  async discordWebhookUrl(channel: string): Promise<string | null> {
+    const { rows } = await this.#request<string | null>("/rpc/discord_webhook_url", {
+      method: "POST",
+      body: JSON.stringify({ channel }),
+    });
+    return rows[0] ?? null;
   }
 }
