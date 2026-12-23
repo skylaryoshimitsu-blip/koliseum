@@ -234,8 +234,9 @@ and `AGENT_BUILDER_TOKEN`. It never repeats a request, because a repeat would st
 second session. The body goes as a stream for that reason: Deno's `fetch` resends
 text by itself when a connection it was reusing drops.
 
-In chat, `suggest_start` puts a card under the reply for a task whose spec is
-approved. Confirm records a row in `agent_starts` and sends `agent-start` its id,
+Once a spec is approved, Home and the task's card in chat show a "Start an agent"
+button (`start_agent`, listed by the `task_agents` view). In chat, `suggest_start` also
+puts a card under the reply. The button, or Confirm on the card, records a row in `agent_starts` and sends `agent-start` its id,
 nothing else; the session is told what the approval says. `private.check_agent_start`
 decides what may start: never a client's project, only the repos in the `agent_repos`
 setting, one session a repo at a time. **The scheduled task's saved instructions list

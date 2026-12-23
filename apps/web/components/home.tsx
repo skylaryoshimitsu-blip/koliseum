@@ -14,10 +14,11 @@ import Link from "next/link";
 import {
   briefSections, connectionFlags, filterProjects, freshness, newWarnings, projectCards, recentRuns, search,
   unassignedByProvider, STALE_AFTER_MINUTES,
-  type OwnerFilter, type RunView, type WarningGroup,
+  type OwnerFilter, type RunView, type TaskAgentRow, type WarningGroup,
 } from "@koliseum/core";
 import { createClient } from "@/lib/supabase/client.ts";
 import { FEED_SIZE, RUNS_LIMIT, type ApprovalView, type HomeData } from "@/lib/shapes.ts";
+import { TaskAgent, useAgentRecheck } from "./agent-work.tsx";
 import { decideApproval } from "@/app/actions.ts";
 import {
   HealthDot, Panel, Placeholder, PROVIDER_LABEL, RunList, SeverityDot,
@@ -58,6 +59,7 @@ export function Home({ data, now, email }: {
       void supabase.removeChannel(channel);
     };
   }, [router]);
+  useAgentRecheck(data.agents.map((t) => t.agent_progress));
 
   const cards = useMemo(
     () => projectCards(data.projects, data.resources, data.events, at),
@@ -181,7 +183,7 @@ export function Home({ data, now, email }: {
             <ActivityFeed events={data.events.slice(0, FEED_SIZE)} at={at} />
             <div className="flex flex-col gap-4">
               <ConnectionsStrip flags={flags} at={at} />
-              <WaitingOnYou approvals={data.approvals} at={at} />
+              <div id="waiting" className="scroll-mt-4"><WaitingOnYou approvals={data.approvals} agents={data.agents} at={at} /></div>
               <AgentRuns runs={runs} automationNames={data.automationNames} at={at} />
               <Placeholder title="Today" note="Tasks arrive in a later phase." />
               <Placeholder title="AI spend" note="Spend tracking arrives in a later phase." />
@@ -307,7 +309,7 @@ const GATE_LABEL: Record<ApprovalView["approval"]["gateType"], string> = {
   prod_sql: "Prod SQL",
 };
 
-function WaitingOnYou({ approvals, at }: { approvals: ApprovalView[]; at: Date }) {
+function WaitingOnYou({ approvals, agents, at }: { approvals: ApprovalView[]; agents: TaskAgentRow[]; at: Date }) {
   return (
     <Panel
       title="Waiting on you"
@@ -315,13 +317,26 @@ function WaitingOnYou({ approvals, at }: { approvals: ApprovalView[]; at: Date }
         ? <span className="text-[12px] text-faint">{approvals.length} pending</span>
         : null}
     >
-      {approvals.length === 0 ? (
+      {approvals.length + agents.length === 0 ? (
         <p className="m-0 text-[13px] text-muted">
           Nothing waiting. Gates the agent raises appear here to approve or reject.
         </p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
           {approvals.map((v) => <ApprovalCard key={v.approval.id} view={v} at={at} />)}
+          {agents.map((t) => (
+            <li key={t.approval_id} className="rounded-[10px] border border-line bg-card p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-[5px] border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">
+                  Approved spec
+                </span>
+                <span className="text-[13px] font-medium">{t.title}</span>
+                <span className="ml-auto text-[11px] text-faint">{sinceWords(t.changed_at, at)}</span>
+              </div>
+              {t.project ? <p className="mt-1 mb-2 text-[11px] text-faint">{t.project}</p> : null}
+              <TaskAgent task={t} />
+            </li>
+          ))}
         </ul>
       )}
     </Panel>

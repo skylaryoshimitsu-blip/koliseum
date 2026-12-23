@@ -8,13 +8,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import type { AgentProgress, ChatCardRow, RunStatus } from "@koliseum/core";
+import type { ChatCardRow, ChatSpecRow, TaskAgentRow } from "@koliseum/core";
+import { AgentWork, startEffect, TaskAgent } from "./agent-work.tsx";
 import { RUN_STATUS_LABEL, RunStatusDot } from "./bits.tsx";
 import { confirmChatAction, dismissChatAction, type ActionResult } from "@/app/actions.ts";
 
 const GATE = { spec: "spec", prod_merge: "production merge", prod_sql: "production SQL" };
 
-export function ChatCard({ card }: { card: ChatCardRow }) {
+export function ChatCard({ card, spec, task }: {
+  card: ChatCardRow;
+  /** For a task card, once confirmed: where its spec stands, and once approved, its agent. */
+  spec: ChatSpecRow | undefined;
+  task: TaskAgentRow | undefined;
+}) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +32,7 @@ export function ChatCard({ card }: { card: ChatCardRow }) {
       router.refresh();
     });
   };
-  const { heading, effect, done } = words(card);
+  const { heading, effect, done } = words(card, spec, task);
   // Settled on Home or in Discord while the card was waiting.
   const overtaken = card.state === "suggested" && card.kind === "approval" && card.approval_decision !== "pending";
 
@@ -87,45 +93,14 @@ function RunResult({ card: { run_status: status, run_summary: summary } }: { car
   );
 }
 
-const PROGRESS: Record<AgentProgress, { says: string; dot: RunStatus }> = {
-  starting: { says: "Starting…", dot: "running" },
-  started: { says: "Started", dot: "running" },
-  running: { says: "Working on it", dot: "running" },
-  succeeded: { says: "Finished", dot: "succeeded" },
-  failed: { says: "Could not finish", dot: "failed" },
-  cancelled: { says: "Stopped early", dot: "cancelled" },
-  stale: { says: "Went quiet. Open the session to see where it stopped.", dot: "stale" },
-  quiet: { says: "Started, but not heard from. Open the session to see why.", dot: "stale" },
-  refused: { says: "Did not start", dot: "failed" },
-  unclear: { says: "It may have started. Look in Claude Code before trying again.", dot: "stale" },
-};
-
-/** The agent a card started: how it is doing, its session and its pull requests. */
-function AgentWork({ card }: { card: ChatCardRow }) {
-  const { says, dot } = PROGRESS[card.agent_progress ?? "starting"];
-  const session = card.session_url ?? (card.agent_progress === "unclear" ? "https://claude.ai/code" : null);
-  return (
-    <span role="status" className="flex gap-2 text-[13px]">
-      <RunStatusDot status={dot} />
-      <span className="min-w-0 text-muted [overflow-wrap:anywhere]">
-        <span className="font-semibold text-ink">{says}</span>
-        {card.agent_error ? <span className="block text-bad">{card.agent_error}</span> : null}
-        {card.run_summary ? <span className="block whitespace-pre-line">{card.run_summary}</span> : null}
-        <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 empty:hidden">
-          {card.prs?.map((pr) => <a key={pr.url} href={pr.url} target="_blank" rel="noreferrer">Pull request {pr.number}</a>)}
-          {session ? <a href={session} target="_blank" rel="noreferrer">Open Claude Code</a> : null}
-        </span>
-      </span>
-    </span>
-  );
-}
-
-function words(card: ChatCardRow) {
+function words(card: ChatCardRow, spec: ChatSpecRow | undefined, task: TaskAgentRow | undefined) {
   if (card.kind === "task") {
     return {
       heading: "Make a task",
-      effect: "Confirm makes this task and asks for your approval on Home. It does not start the agent.",
-      done: <>Task made. <Link href="/">See its approval on Home</Link></>,
+      effect: "Confirm makes this task and asks for your approval on Home. Then you can start an agent on it.",
+      done: task ? <><p className="mt-0 mb-2">Spec approved.</p><TaskAgent task={task} /></>
+        : spec?.decision === "rejected" ? <span className="text-faint">Spec rejected.</span>
+        : <>Task made. <Link href="/#waiting">Approve its spec on Home</Link></>,
     };
   }
   if (card.kind === "automation") {
@@ -139,9 +114,8 @@ function words(card: ChatCardRow) {
   if (card.kind === "start") {
     return {
       heading: "Start an agent",
-      effect: `Confirm starts a Claude Code session on ${card.agent_repo ?? "this project"}, on your Claude plan. ` +
-        "It can open a pull request. It cannot merge or deploy.",
-      done: <AgentWork card={card} />,
+      effect: `Confirm ${startEffect(card.agent_repo)}`,
+      done: <AgentWork work={card} />,
     };
   }
   const gate = GATE[card.gate_type ?? "spec"];

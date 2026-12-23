@@ -5,8 +5,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
-import type { ChatSpecRow, ConversationRow, MessageRow } from "@koliseum/core";
+import type { ChatSpecRow, ConversationRow, MessageRow, TaskAgentRow } from "@koliseum/core";
 import { organiseChat, sendAsSpec, setChatContext, type ActionResult } from "@/app/actions.ts";
+import { TaskAgent } from "./agent-work.tsx";
 import type { ShellProject } from "./shell.tsx";
 import { clockWords } from "./bits.tsx";
 
@@ -124,19 +125,21 @@ function ProjectPicker({ projects, value, disabled, onPick }: {
 }
 
 /** Under a reply: send it as a spec, or where the one already sent stands. */
-export function SpecAction({ message, spec, chatTitle }: {
+export function SpecAction({ message, spec, task, chatTitle }: {
   message: MessageRow;
   spec: ChatSpecRow | undefined;
+  /** Once the spec is approved. */
+  task: TaskAgentRow | undefined;
   chatTitle: string;
 }) {
   const [open, setOpen] = useState(false);
   if (spec && spec.decision !== "rejected") {
     return (
-      <p className="mt-2 mb-0 text-[12px] text-good">
-        {spec.decision === "approved"
-          ? "Sent to agent. Approved."
-          : <>Sent to agent. <Link href="/">Waiting for your approval on Home</Link></>}
-      </p>
+      <div className="mt-2 text-[12px] text-good">
+        {task
+          ? <><p className="mt-0 mb-2">Spec approved.</p><TaskAgent task={task} /></>
+          : <>Spec made. <Link href="/#waiting">Approve it on Home</Link></>}
+      </div>
     );
   }
   return (
