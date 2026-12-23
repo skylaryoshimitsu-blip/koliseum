@@ -44,7 +44,7 @@ async function bundle(source, name) {
     platform: "neutral",
     target: "es2022",
     // Resolved by Deno through the function's own deno.json.
-    external: ["pdf-lib", "@anthropic-ai/sdk", "openai"],
+    external: ["node:buffer", "pdf-lib", "@anthropic-ai/sdk", "openai"],
     banner: { js: banner },
     legalComments: "none",
     logLevel: "info",

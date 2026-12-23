@@ -19,7 +19,20 @@ export type ModelProtocol = "anthropic" | "openai-responses" | "openai-chat";
 
 export interface ModelMessage {
   role: "user" | "assistant";
+  /** Can be empty when there are files. */
   content: string;
+  files?: ModelFile[];
+}
+
+/** An image or PDF sent with a message. */
+export interface ModelFile {
+  kind: "image" | "pdf";
+  name: string;
+  mediaType: "image/png" | "image/jpeg" | "application/pdf";
+  /** Base64. */
+  data: string;
+  /** About what it costs to read, for when the provider does not say. */
+  tokens: number;
 }
 
 /** Something the model may ask Koliseum to do. Parameters are a JSON schema. */

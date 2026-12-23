@@ -12,6 +12,8 @@ import type { ChatTurn, Lookup, MessageStatus, ReplyResult } from "./types.ts";
 
 export interface WriteReplyDeps {
   turn: ChatTurn;
+  /** The turn's history, with its files read in. */
+  messages: ModelMessage[];
   adapter: ModelsAdapter;
   system: string;
   onText: (text: string) => void;
@@ -42,9 +44,8 @@ const MAX_CALLS = 6;
 const ANSWER_MS = 45_000;
 
 export async function writeReply(deps: WriteReplyDeps): Promise<ReplyResult> {
-  const { turn, adapter, system, onText, save, timeLimitMs, saveEveryMs = 1_500, lookups: looking } = deps;
+  const { turn, messages, adapter, system, onText, save, timeLimitMs, saveEveryMs = 1_500, lookups: looking } = deps;
   const { model, provider } = turn;
-  const history: ModelMessage[] = turn.history;
 
   const abort = new AbortController();
   const deadline = Date.now() + timeLimitMs;
@@ -88,7 +89,7 @@ export async function writeReply(deps: WriteReplyDeps): Promise<ReplyResult> {
       const events = adapter.stream({
         model: model.id,
         system,
-        messages: history,
+        messages,
         maxOutputTokens: model.max_output_tokens,
         ...(looking ? { tools: looking.tools, rounds, toolsClosed } : {}),
         options: model.options,
@@ -126,7 +127,8 @@ export async function writeReply(deps: WriteReplyDeps): Promise<ReplyResult> {
     if (status === "failed" && !reported && written === "") return null;
     const exact = reported !== null && (stop !== null || wants !== null);
     const usage: ModelUsage = exact ? reported! : estimateUsage(
-      reported, [system, ...history.map((m) => m.content), ...(looking ? [JSON.stringify([looking.tools, rounds])] : [])], written,
+      reported, [system, ...messages.map((m) => m.content), ...(looking ? [JSON.stringify([looking.tools, rounds])] : [])], written,
+      messages.flatMap((m) => m.files ?? []).reduce((sum, f) => sum + f.tokens, 0),
     );
     for (const key of Object.keys(total) as (keyof ModelUsage)[]) total[key] += usage[key];
     // Priced a call at a time: a long input costs more, and each call has its own.

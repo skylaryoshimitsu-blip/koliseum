@@ -11,7 +11,7 @@ import {
   type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type DatabaseWarningRow, type ProjectRow,
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
-  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageRow, type ModelProviderRow,
+  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import {
@@ -191,7 +191,7 @@ async function loadMessages(supabase: Awaited<ReturnType<typeof createClient>>, 
 /** The Chat screen, with one conversation open or none. */
 export async function loadChat(id: string | null, filter: ChatFilter): Promise<ChatData> {
   const supabase = await createClient();
-  const [conversations, open, messages, specs, cards, models, providers, spend, settings] = await Promise.all([
+  const [conversations, open, messages, specs, cards, files, models, providers, spend, settings] = await Promise.all([
     supabase.rpc("search_chats", { query: filter.query, project: filter.project }),
     id ? supabase.from("conversations").select("*").eq("id", id).maybeSingle() : { data: null },
     id ? loadMessages(supabase, id) : [],
@@ -199,6 +199,7 @@ export async function loadChat(id: string | null, filter: ChatFilter): Promise<C
       ? supabase.from("chat_specs").select("message_id, decision").eq("conversation_id", id).order("created_at", { ascending: false })
       : { data: [] },
     id ? supabase.from("chat_cards").select("*").eq("conversation_id", id).order("created_at") : { data: [] },
+    id ? supabase.from("message_files").select("*").eq("conversation_id", id).order("position") : { data: [] },
     supabase.from("chat_models").select("*").order("sort"),
     supabase.from("model_providers").select("*").order("created_at").order("id"),
     supabase.from("chat_spend").select("month_usd").maybeSingle(),
@@ -217,6 +218,7 @@ export async function loadChat(id: string | null, filter: ChatFilter): Promise<C
     messages,
     specs: (specs.data ?? []) as ChatSpecRow[],
     cards: (cards.data ?? []) as ChatCardRow[],
+    files: (files.data ?? []) as MessageFileRow[],
     models: modelRows,
     providers: (providers.data ?? []) as ModelProviderRow[],
     selectedModel: usable(conversation?.model_id) ?? usable(values["chat_default_model"]) ??

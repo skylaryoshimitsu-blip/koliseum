@@ -1,7 +1,7 @@
 /** OpenAI, and any provider offering its Responses API. */
 
 import OpenAI from "openai";
-import { readArguments, type ModelEvent, type ModelRequest, type ModelsAdapter } from "../../models.ts";
+import { readArguments, type ModelEvent, type ModelMessage, type ModelRequest, type ModelsAdapter } from "../../models.ts";
 import type { ModelsAdapterOptions } from "./index.ts";
 
 export class OpenAiResponsesModels implements ModelsAdapter {
@@ -19,7 +19,7 @@ export class OpenAiResponsesModels implements ModelsAdapter {
       model: request.model,
       instructions: request.system,
       input: [
-        ...request.messages,
+        ...request.messages.map(message),
         ...rounds.flatMap(({ asked, results }): OpenAI.Responses.ResponseInputItem[] => [
           ...asked as OpenAI.Responses.ResponseInputItem[],
           ...results.map(({ id, output }) => ({ type: "function_call_output" as const, call_id: id, output })),
@@ -85,4 +85,20 @@ export class OpenAiResponsesModels implements ModelsAdapter {
       }
     }
   }
+}
+
+function message({ role, content, files }: ModelMessage): OpenAI.Responses.EasyInputMessage {
+  if (!files) return { role, content };
+  return {
+    role,
+    content: [
+      ...files.map(({ kind, name, mediaType, data }): OpenAI.Responses.ResponseInputContent => {
+        const url = `data:${mediaType};base64,${data}`;
+        return kind === "pdf"
+          ? { type: "input_file", filename: name, file_data: url }
+          : { type: "input_image", detail: "auto", image_url: url };
+      }),
+      ...(content ? [{ type: "input_text" as const, text: content }] : []),
+    ],
+  };
 }

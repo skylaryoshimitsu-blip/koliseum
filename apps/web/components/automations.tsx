@@ -13,7 +13,7 @@ import type { AutomationView } from "@koliseum/core";
 import { createClient } from "@/lib/supabase/client.ts";
 import type { AutomationsData } from "@/lib/shapes.ts";
 import { runAutomation, setAutomationEnabled } from "@/app/actions.ts";
-import { RunStatusDot, sinceWords } from "./bits.tsx";
+import { RUN_STATUS_LABEL, RunStatusDot, sinceWords } from "./bits.tsx";
 
 const RECHECK_MS = 3_000;
 const HEADINGS = ["On", "Automation", "Trigger", "Gate", "Last run", "Track record", ""];
@@ -57,12 +57,13 @@ export function Automations({ data, now }: { data: AutomationsData; now: string 
         </p>
       </header>
 
-      <section aria-label="Automations" className="relative overflow-x-auto rounded-[14px] border border-line bg-card px-3 py-2">
+      {/* A table when there is room for one. Stacked when not, with the last run under the name. */}
+      <section aria-label="Automations" className="@container relative rounded-[14px] border border-line bg-card px-3 py-2">
         {views.length === 0 ? (
           <p className="m-0 px-3 py-4 text-[13px] text-muted">No automations yet.</p>
         ) : (
-          <table className="w-full min-w-[860px] border-collapse text-[13px]">
-            <thead>
+          <table className="block w-full border-collapse text-[13px] @4xl:table">
+            <thead className="hidden @4xl:table-header-group">
               <tr>
                 {HEADINGS.map((h) => (
                   <th key={h} scope="col" className="border-b border-line-strong px-3 py-2.5 text-left text-[12px] font-medium text-faint">
@@ -71,7 +72,7 @@ export function Automations({ data, now }: { data: AutomationsData; now: string 
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="block @4xl:table-row-group">
               {views.map((view) => <Row key={view.automation.id} view={view} at={at} />)}
             </tbody>
           </table>
@@ -80,6 +81,10 @@ export function Automations({ data, now }: { data: AutomationsData; now: string 
     </div>
   );
 }
+
+const CELL = "@4xl:px-3 @4xl:py-3.5";
+/** On its own line below the name, when stacked. */
+const UNDER = "col-span-2 col-start-2 @4xl:table-cell";
 
 function Row({ view, at }: { view: AutomationView; at: Date }) {
   const { automation, lastRun } = view;
@@ -95,8 +100,8 @@ function Row({ view, at }: { view: AutomationView; at: Date }) {
   const running = lastRun?.status === "running";
 
   return (
-    <tr className="border-b border-line align-top last:border-b-0">
-      <td className="px-3 py-3.5">
+    <tr className="grid grid-cols-[auto_1fr_auto] gap-x-3 border-b border-line py-3 align-top last:border-b-0 @4xl:table-row @4xl:py-0">
+      <td className={CELL}>
         <button
           type="button"
           role="switch"
@@ -111,19 +116,19 @@ function Row({ view, at }: { view: AutomationView; at: Date }) {
           <span className="size-4 rounded-full bg-ink" aria-hidden="true" />
         </button>
       </td>
-      <th scope="row" className="px-3 py-3 text-left font-normal">
+      <th scope="row" className={`${CELL} text-left font-normal`}>
         <span className="block font-semibold">{automation.name}</span>
         <span className="block text-[12px] text-muted">{view.description}</span>
         {error ? <span role="alert" className="block text-[12px] text-bad">{error}</span> : null}
       </th>
-      <td className="px-3 py-3.5">{view.trigger}</td>
-      <td className={`px-3 py-3.5 ${automation.gate === "none" ? "text-muted" : "text-warn"}`}>{view.gate}</td>
-      <td className="max-w-[260px] px-3 py-3.5">
+      <td className={`${CELL} ${UNDER} order-3 text-muted @4xl:text-ink`}>{view.trigger}</td>
+      <td className={`${CELL} ${UNDER} order-4 ${automation.gate === "none" ? "hidden text-muted @4xl:table-cell" : "text-warn"}`}>{view.gate}</td>
+      <td className={`${CELL} ${UNDER} order-2 py-2 @4xl:max-w-[260px]`}>
         {lastRun ? (
           <span className="flex gap-2">
             <RunStatusDot status={lastRun.status} />
             <span className="min-w-0">
-              {running ? "Running" : sinceWords(lastRun.startedAt, at)}
+              {running ? "Running" : `${RUN_STATUS_LABEL[lastRun.status]} · ${sinceWords(lastRun.startedAt, at)}`}
               {lastRun.summary ? (
                 <span className={`block text-[12px] ${lastRun.status === "failed" ? "text-bad" : "text-muted"}`}>
                   {lastRun.summary}
@@ -131,15 +136,15 @@ function Row({ view, at }: { view: AutomationView; at: Date }) {
               ) : null}
             </span>
           </span>
-        ) : <span className="text-faint">never</span>}
+        ) : <span className="text-faint">Never run</span>}
       </td>
-      <td className="px-3 py-3.5">
+      <td className={`${CELL} ${UNDER} order-5`}>
         {view.record ?? <span className="text-faint">no runs yet</span>}
         {automation.enabled && view.probation ? (
           <span className="block text-[12px] text-warn">probation</span>
         ) : null}
       </td>
-      <td className="px-3 py-3 text-right">
+      <td className={`${CELL} order-1 text-right @4xl:order-none`}>
         <button
           type="button"
           disabled={pending || running}
