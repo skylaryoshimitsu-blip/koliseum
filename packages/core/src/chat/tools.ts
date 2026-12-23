@@ -116,7 +116,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "tasks",
-    description: "Open tasks, or with closed true, the ones done or cancelled.",
+    description: "Open tasks, or with closed true, the ones done or cancelled. Shows whether each one's spec is approved, and how an agent started on it is doing.",
     parameters: schema({ project: PROJECT, closed: { type: "boolean" } }),
     label: (args) => about(args["closed"] === true ? "Closed tasks" : "Open tasks", args),
     run: (args, { rpc, signal }) =>
@@ -162,6 +162,17 @@ const TOOLS: Tool[] = [
     label: () => CARD,
     run: ({ automation }, { rpc, message, signal }) =>
       rpc("chat_suggest_run", { message, automation: text(automation) }, signal),
+  },
+  {
+    name: "suggest_start",
+    suggests: true,
+    description:
+      "Put a card under your reply that starts a coding agent on a task. Its spec has to be approved already. " +
+      "The agent opens a pull request; it cannot merge or deploy.",
+    parameters: schema({ id: { type: "string", description: "The task's id from tasks." } }, ["id"]),
+    label: () => CARD,
+    run: ({ id }, { rpc, message, signal }) =>
+      rpc("chat_suggest_start", { message, task: uuid(id, "Use the id of a task from tasks.") }, signal),
   },
 ];
 

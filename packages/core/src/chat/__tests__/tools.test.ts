@@ -29,6 +29,8 @@ describe("lookUp", () => {
     expect(rpc).toHaveBeenLastCalledWith("chat_suggest_decision", { message: "m1", approval: ID, decision: "approved" }, expect.anything());
     await act("suggest_task", { title: " Fix it ", spec: "Do this", project: "" });
     expect(rpc).toHaveBeenLastCalledWith("chat_suggest_task", { message: "m1", title: "Fix it", spec: "Do this", project: null }, expect.anything());
+    await act("suggest_start", { id: ID, repo: "someone/else" });
+    expect(rpc).toHaveBeenLastCalledWith("chat_suggest_start", { message: "m1", task: ID }, expect.anything());
     rpc.mockClear();
     expect(await act("suggest_decision", { id: "the first one", decision: "approved" })).toEqual({ output: "Use the id of an approval from approvals.", ok: false });
     expect(await act("confirm_chat_action", { action: ID })).toEqual({ output: "There is no such tool.", ok: false });

@@ -225,13 +225,25 @@ only its text goes to `import_chats`; `read-export.ts` knows both formats. A cha
 is kept once, by the provider's own id. Search has no index: it took about half a
 second over 48,000 messages, and an index would be larger than the text itself.
 
-### Starting an agent (pilot)
+### Starting an agent
 
 `agent-start` starts one Claude Code session in Anthropic's cloud, through the API
 trigger of the scheduled task "Koliseum builder: own projects". It needs the same
 `x-engine-secret` as `engine-tick` and two function secrets, `AGENT_BUILDER_FIRE_URL`
-and `AGENT_BUILDER_TOKEN`. Nothing calls it on its own. It never repeats a request,
-because a repeat would start a second session.
+and `AGENT_BUILDER_TOKEN`. It never repeats a request, because a repeat would start a
+second session. The body goes as a stream for that reason: Deno's `fetch` resends
+text by itself when a connection it was reusing drops.
+
+In chat, `suggest_start` puts a card under the reply for a task whose spec is
+approved. Confirm records a row in `agent_starts` and sends `agent-start` its id,
+nothing else; the session is told what the approval says. `private.check_agent_start`
+decides what may start: never a client's project, only the repos in the `agent_repos`
+setting, one session a repo at a time. **The scheduled task's saved instructions list
+the same repos**, so change both together.
+
+agent-kit posts the session's cloud id with each run, which is how `agent_work` finds
+the run of a start. The task is in progress once the session starts, and done when
+one of its pull requests is merged.
 
 The scheduled task has only agent-kit attached: a session that starts with several
 repos loads no hooks, so it would not be logged. It adds the task's repo itself.

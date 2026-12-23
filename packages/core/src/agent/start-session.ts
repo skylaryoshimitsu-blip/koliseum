@@ -42,9 +42,12 @@ export async function startSession(input: StartSessionInput): Promise<StartSessi
         "anthropic-beta": "experimental-cc-routine-2026-04-01",
         "content-type": "application/json",
       },
-      body: JSON.stringify({ text: task }),
+      // As a stream, which can be sent only once: given text, Deno sends it again
+      // by itself when a connection it was reusing drops.
+      body: new Blob([JSON.stringify({ text: task })]).stream(),
+      duplex: "half",
       signal: AbortSignal.timeout(input.timeoutMs ?? 30_000),
-    });
+    } as RequestInit);
   } catch {
     return failed("no answer from Claude Code", true);
   }

@@ -17,7 +17,9 @@ describe("startSession", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(FIRE_URL);
-    expect(JSON.parse(init.body as string)).toEqual({ text: "Do it" });
+    // Not text: Deno's fetch can send that twice when a connection drops.
+    expect(init.body).toBeInstanceOf(ReadableStream);
+    expect(await new Response(init.body).json()).toEqual({ text: "Do it" });
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer token-value");
   });
 
