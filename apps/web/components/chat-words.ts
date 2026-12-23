@@ -1,10 +1,15 @@
 /** Small helpers the parts of the Chat screen share. */
 
-import type { ChatFilter, ChatModelRow } from "@koliseum/core";
+import type { ChatFilter, ChatModelRow, ConversationRow } from "@koliseum/core";
 
-export function modelLabel(models: ChatModelRow[], id: string | null): string {
-  return models.find((m) => m.id === id)?.label ?? id ?? "Unknown model";
+export function modelLabel(models: ChatModelRow[], id: string | null, source: ConversationRow["source"] = "koliseum"): string {
+  return models.find((m) => m.id === id)?.label ?? id ?? SOURCE_LABEL[source];
 }
+
+/** What an imported chat says in place of a model it has no record of. */
+const SOURCE_LABEL: Record<ConversationRow["source"], string> = {
+  koliseum: "Unknown model", claude: "Claude", chatgpt: "ChatGPT",
+};
 
 /** Most replies cost a fraction of a cent, so small amounts keep more digits. */
 export function dollars(usd: number): string {

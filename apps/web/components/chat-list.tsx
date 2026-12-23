@@ -16,6 +16,8 @@ import { sinceWords } from "./bits.tsx";
 import { chatHref, modelLabel } from "./chat-words.ts";
 
 const TYPING_MS = 300;
+/** How many chats search_chats returns at most. */
+const LIST_LIMIT = 200;
 
 export function ChatList({ rows, filter, projects, models, openId, now, onOpen }: {
   rows: ChatListRow[];
@@ -93,12 +95,16 @@ export function ChatList({ rows, filter, projects, models, openId, now, onOpen }
               ) : null}
               {filed ? <span className="truncate text-[11px] text-muted">{filed}</span> : null}
               <span className="truncate text-[11px] text-faint">
-                {modelLabel(models, c.model_id)} · {sinceWords(c.updated_at, new Date(now))}
+                {c.source === "koliseum" ? "" : "Imported · "}{modelLabel(models, c.model_id, c.source)} · {sinceWords(c.updated_at, new Date(now))}
               </span>
             </Link>
           );
         })}
+        {rows.length === LIST_LIMIT ? (
+          <p className="m-0 px-2.5 py-2 text-[12px] text-muted">Showing the newest {LIST_LIMIT}. Search to find older chats.</p>
+        ) : null}
       </div>
+      <Link href="/chat/import" className="px-2 text-[12px]">Import old chats</Link>
     </>
   );
 }
