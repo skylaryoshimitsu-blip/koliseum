@@ -1,7 +1,7 @@
 /** Any provider, gateway or local server offering Chat Completions. */
 
 import OpenAI from "openai";
-import type { ModelEvent, ModelRequest, ModelsAdapter } from "../../models.ts";
+import { readArguments, type ModelEvent, type ModelRequest, type ModelsAdapter } from "../../models.ts";
 import type { ModelsAdapterOptions } from "./index.ts";
 
 export class OpenAiChatModels implements ModelsAdapter {
@@ -13,22 +13,54 @@ export class OpenAiChatModels implements ModelsAdapter {
   }
 
   async *stream(request: ModelRequest): AsyncIterable<ModelEvent> {
+    const { tools, rounds = [] } = request;
     const stream = await this.#client.chat.completions.create({
       ...request.options,
       model: request.model,
-      messages: [{ role: "system", content: request.system }, ...request.messages],
+      messages: [
+        { role: "system", content: request.system },
+        ...request.messages,
+        ...rounds.flatMap(({ asked, results }): OpenAI.ChatCompletionMessageParam[] => [
+          asked as OpenAI.ChatCompletionAssistantMessageParam,
+          ...results.map(({ id, output }) => ({ role: "tool" as const, tool_call_id: id, content: output })),
+        ]),
+      ],
+      ...(tools ? {
+        tools: tools.map((tool) => ({ type: "function" as const, function: tool })),
+        tool_choice: request.toolsClosed ? "none" as const : "auto" as const,
+      } : {}),
       max_completion_tokens: request.maxOutputTokens,
       stream: true,
       stream_options: { include_usage: true },
     }, { signal: request.signal });
 
     let refused = false;
+    let said = "";
+    // Each call arrives in pieces, told apart by its index.
+    const asked: { id: string; type: "function"; function: { name: string; arguments: string } }[] = [];
     for await (const chunk of stream) {
       const choice = chunk.choices?.[0];
       if (choice?.delta?.refusal) refused = true;
       const text = choice?.delta?.content ?? choice?.delta?.refusal;
-      if (text) yield { type: "text", text };
-      if (choice?.finish_reason) {
+      if (text) {
+        said += text;
+        yield { type: "text", text };
+      }
+      for (const { index, id, function: part } of choice?.delta?.tool_calls ?? []) {
+        const call = asked[index] ??= { id: "", type: "function", function: { name: "", arguments: "" } };
+        call.id ||= id ?? "";
+        call.function.name ||= part?.name ?? "";
+        call.function.arguments += part?.arguments ?? "";
+      }
+      // Some servers finish with "stop" even when they are asking for a tool.
+      if (asked.length > 0 && (choice?.finish_reason === "tool_calls" || choice?.finish_reason === "stop")) {
+        const calls = asked.filter(Boolean);
+        yield {
+          type: "calls",
+          calls: calls.map((c) => ({ id: c.id, name: c.function.name, arguments: readArguments(c.function.arguments) })),
+          asked: { role: "assistant", content: said || null, tool_calls: calls },
+        };
+      } else if (choice?.finish_reason) {
         yield {
           type: "stop",
           reason: refused || choice.finish_reason === "content_filter" ? "refused"

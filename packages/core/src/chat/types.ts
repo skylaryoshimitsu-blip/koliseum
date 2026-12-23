@@ -28,6 +28,19 @@ export interface ChatModelRow {
   options: Record<string, unknown>;
   enabled: boolean;
   sort: number;
+  /** What it may use in chat. */
+  tools: "none" | "read";
+}
+
+/** Something a reply looked up. Kept with it, so there is a record. */
+export interface Lookup {
+  tool: string;
+  args: Record<string, unknown>;
+  /** What the page calls it. */
+  label: string;
+  /** Null until it has finished. */
+  ok: boolean | null;
+  at: Timestamp;
 }
 
 export type MessageStatus = "streaming" | "complete" | "cut_off" | "stopped" | "refused" | "failed";
@@ -79,6 +92,7 @@ export interface MessageRow {
   output_tokens: number | null;
   cost_usd: number | null;
   cost_estimated: boolean;
+  lookups: Lookup[];
   created_at: Timestamp;
 }
 
@@ -95,10 +109,11 @@ export interface ChatTurn {
 /** The columns a finished reply fills in. */
 export type ReplyResult = Pick<MessageRow,
   | "content" | "status" | "error" | "input_tokens" | "cached_input_tokens"
-  | "cache_write_tokens" | "output_tokens" | "cost_usd" | "cost_estimated">;
+  | "cache_write_tokens" | "output_tokens" | "cost_usd" | "cost_estimated" | "lookups">;
 
 /** One line of the function's answer: newline-delimited JSON. */
 export type ChatLine =
   | { type: "start"; conversationId: string; messageId: string }
   | { type: "text"; text: string }
+  | { type: "lookup"; label: string }
   | { type: "end"; result: ReplyResult };

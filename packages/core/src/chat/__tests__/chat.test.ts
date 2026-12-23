@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ModelEvent, ModelRequest, ModelsAdapter } from "../../adapters/models.ts";
-import { costUsd, explain, writeReply, type ChatModelRow, type ChatTurn } from "../index.ts";
+import { costUsd, explain, writeReply, type ChatModelRow, type ChatTurn, type LookupDeps } from "../index.ts";
 
 const MODEL: ChatModelRow = {
   id: "m", provider_id: "p", label: "M", hint: "", input_price: 4, cached_input_price: 0.2,
   cache_write_price: 5, output_price: 20, long_input_from: null, long_input_factor: 1,
-  long_output_factor: 1, max_output_tokens: 1000, options: {}, enabled: true, sort: 1,
+  long_output_factor: 1, max_output_tokens: 1000, options: {}, enabled: true, sort: 1, tools: "read",
 };
 const TURN: ChatTurn = {
   conversation_id: "c", message_id: "r", model: MODEL,
@@ -61,7 +61,7 @@ describe("writeReply", () => {
 
   it("stops when the saved row says so, keeping the text and an estimated cost", async () => {
     const saves: string[] = [];
-    const result = await reply(endless, { save: async (text) => { saves.push(text); return saves.length < 3; } });
+    const result = await reply(endless, { save: async ({ content }) => { saves.push(content); return saves.length < 3; } });
     expect(result).toMatchObject({ content: "partial", status: "stopped", error: null, cost_estimated: true });
     expect(result.cost_usd).toBeGreaterThan(0);
     expect(saves).toContain("partial");
@@ -102,6 +102,71 @@ describe("writeReply", () => {
     }));
     expect(result.status).toBe("refused");
     expect(result.error).toMatch(/declined/);
+  });
+});
+
+describe("writeReply with lookups", () => {
+  const CALLS: ModelEvent[] = [
+    { type: "usage", usage: USAGE },
+    { type: "calls", calls: [{ id: "1", name: "projects", arguments: {} }], asked: "as it came" },
+  ];
+  const looking = (over: Partial<LookupDeps> = {}): LookupDeps => ({
+    tools: [{ name: "projects", description: "", parameters: {} }], label: () => "Projects", onLookup: () => {},
+    run: async () => ({ output: "{}", ok: true }), budgetUsd: 20, ...over,
+  });
+
+  it("looks up, answers, and adds up what every call cost", async () => {
+    const sent: ModelRequest[] = [], live: string[] = [];
+    const result = await reply(adapter(async function* (request) {
+      sent.push(structuredClone({ ...request, signal: undefined }));
+      if (sent.length === 1) {
+        yield { type: "text", text: "Checking." };
+        yield* CALLS;
+      } else {
+        yield { type: "text", text: "All fine." };
+        yield { type: "usage", usage: USAGE };
+        yield { type: "stop", reason: "complete" };
+      }
+    }), { lookups: looking({ onLookup: (l) => live.push(l) }) });
+    expect(sent[1]?.rounds).toEqual([{ asked: "as it came", results: [{ id: "1", output: "{}", ok: true }] }]);
+    expect(live).toEqual(["Projects"]);
+    expect(result).toMatchObject({
+      content: "Checking.\n\nAll fine.", status: "complete", input_tokens: 2000, output_tokens: 1000, cost_estimated: false,
+      lookups: [{ tool: "projects", label: "Projects", ok: true }],
+    });
+    expect(result.cost_usd).toBeCloseTo(0.028);
+  });
+
+  it("stops between lookups once the month's limit is used up", async () => {
+    const result = await reply(adapter(async function* () { yield* CALLS; }), { lookups: looking({ budgetUsd: 0.01 }) });
+    expect(result).toMatchObject({ status: "cut_off", lookups: [], cost_usd: 0.014 });
+    expect(result.error).toMatch(/limit is used up/);
+  });
+
+  it("does not let a model look things up for ever", async () => {
+    const closed: unknown[] = [];
+    const result = await reply(adapter(async function* ({ toolsClosed }) {
+      closed.push(toolsClosed);
+      yield* CALLS;
+    }), { lookups: looking(), timeLimitMs: 120_000 });
+    expect(closed).toEqual([false, false, false, false, false, false, true]);
+    expect(result.lookups).toHaveLength(6);
+  });
+
+  it("can be stopped during a lookup, and the record says it did not finish", async () => {
+    const result = await reply(adapter(async function* () { yield* CALLS; }), {
+      timeLimitMs: 20,
+      lookups: looking({
+        run: (_, signal) => new Promise((done) => signal.addEventListener("abort", () => done({ output: "", ok: false }))),
+      }),
+    });
+    expect(result).toMatchObject({ status: "cut_off", lookups: [{ ok: null }], cost_usd: 0.014 });
+  });
+
+  it("offers nothing to a model without tools", async () => {
+    let sent: ModelRequest | undefined;
+    await reply(adapter(async function* (request) { sent = request; yield { type: "stop", reason: "complete" }; }));
+    expect(sent).not.toHaveProperty("tools");
   });
 });
 

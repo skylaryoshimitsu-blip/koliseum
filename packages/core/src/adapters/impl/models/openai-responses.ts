@@ -1,7 +1,7 @@
 /** OpenAI, and any provider offering its Responses API. */
 
 import OpenAI from "openai";
-import type { ModelEvent, ModelRequest, ModelsAdapter } from "../../models.ts";
+import { readArguments, type ModelEvent, type ModelRequest, type ModelsAdapter } from "../../models.ts";
 import type { ModelsAdapterOptions } from "./index.ts";
 
 export class OpenAiResponsesModels implements ModelsAdapter {
@@ -13,11 +13,22 @@ export class OpenAiResponsesModels implements ModelsAdapter {
   }
 
   async *stream(request: ModelRequest): AsyncIterable<ModelEvent> {
+    const { tools, rounds = [] } = request;
     const stream = await this.#client.responses.create({
       ...request.options,
       model: request.model,
       instructions: request.system,
-      input: request.messages,
+      input: [
+        ...request.messages,
+        ...rounds.flatMap(({ asked, results }): OpenAI.Responses.ResponseInputItem[] => [
+          ...asked as OpenAI.Responses.ResponseInputItem[],
+          ...results.map(({ id, output }) => ({ type: "function_call_output" as const, call_id: id, output })),
+        ]),
+      ],
+      ...(tools ? {
+        tools: tools.map((tool) => ({ type: "function" as const, strict: false, ...tool })),
+        tool_choice: request.toolsClosed ? "none" as const : "auto" as const,
+      } : {}),
       max_output_tokens: request.maxOutputTokens,
       // Koliseum keeps the conversation; the provider need not.
       store: false,
@@ -54,6 +65,15 @@ export class OpenAiResponsesModels implements ModelsAdapter {
                 outputTokens: Math.max(usage.output_tokens, usage.total_tokens - usage.input_tokens),
               },
             };
+          }
+          const calls = (event.response.output ?? []).filter((item) => item.type === "function_call");
+          if (event.type === "response.completed" && !refused && calls.length > 0) {
+            yield {
+              type: "calls",
+              calls: calls.map((c) => ({ id: c.call_id, name: c.name, arguments: readArguments(c.arguments) })),
+              asked: event.response.output,
+            };
+            break;
           }
           yield {
             type: "stop",
