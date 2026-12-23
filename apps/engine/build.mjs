@@ -14,7 +14,7 @@ import { dirname, resolve } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** Source file -> the Supabase function it becomes. */
-const FUNCTIONS = { "main.ts": "engine-tick", "webhook.ts": "webhook-in" };
+const FUNCTIONS = { "main.ts": "engine-tick", "webhook.ts": "webhook-in", "chat.ts": "chat" };
 
 for (const [source, name] of Object.entries(FUNCTIONS)) await bundle(source, name);
 
@@ -44,7 +44,7 @@ async function bundle(source, name) {
     platform: "neutral",
     target: "es2022",
     // Resolved by Deno through the function's own deno.json.
-    external: ["pdf-lib"],
+    external: ["pdf-lib", "@anthropic-ai/sdk", "openai"],
     banner: { js: banner },
     legalComments: "none",
     logLevel: "info",

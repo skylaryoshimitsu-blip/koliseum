@@ -1,0 +1,339 @@
+"use client";
+
+/**
+ * The Chat screen: conversations on the left, the open one on the right.
+ *
+ * Sending goes to the `chat` function, which holds the model providers' keys
+ * and saves the reply as it is written. What is on screen while that happens is
+ * a local copy; the saved rows replace it as soon as they are complete.
+ */
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import type { ChatLine, ChatModelRow, MessageRow, MessageStatus } from "@koliseum/core";
+import { stopReply } from "@/app/actions.ts";
+import type { ChatData } from "@/lib/shapes.ts";
+import { createClient } from "@/lib/supabase/client.ts";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/env.ts";
+import { sinceWords } from "./bits.tsx";
+import { Markdown } from "./markdown.tsx";
+
+const RECHECK_MS = 2_000;
+
+const ENDED: Partial<Record<MessageStatus, string>> = {
+  cut_off: "Cut off before the end. Send “continue” to pick it up.",
+  stopped: "Stopped.",
+};
+
+/** The turn being written, until the saved rows include it. */
+interface Pending {
+  question: string | null;
+  text: string;
+  messageId: string | null;
+}
+
+export function Chat({ data, now }: { data: ChatData; now: string }) {
+  const router = useRouter();
+  const { conversations, conversation, messages, models, providers, spentUsd, capUsd } = data;
+
+  const [model, setModel] = useState(data.selectedModel);
+  const [draft, setDraft] = useState("");
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [listOpen, setListOpen] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+
+  const saved = pending?.messageId != null &&
+    messages.some((m) => m.id === pending.messageId && m.status !== "streaming");
+  const live = pending && !saved ? pending : null;
+  const shown = live?.messageId
+    ? messages.filter((m) => m.id !== live.messageId)
+    : messages;
+  const elsewhere = !live && messages.some((m) => m.status === "streaming");
+  const busy = live !== null || elsewhere;
+  const last = messages.at(-1);
+  const canRetry = !busy && last?.role === "assistant" && (last.status === "failed" || last.status === "refused");
+
+  // A reply still being written from another tab, or from before a reload.
+  useEffect(() => {
+    if (!elsewhere) return;
+    const timer = setInterval(() => router.refresh(), RECHECK_MS);
+    return () => clearInterval(timer);
+  }, [elsewhere, router]);
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [messages.length, live?.question]);
+
+  async function send(content: string | null) {
+    setError(null);
+    setDraft("");
+    setPending({ question: content, text: "", messageId: null });
+    let conversationId = conversation?.id ?? null;
+    let started = false;
+    try {
+      const { data: { session } } = await createClient().auth.getSession();
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/chat`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          authorization: `Bearer ${session?.access_token ?? ""}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ conversation: conversationId, model, content }),
+      });
+      if (!response.ok || !response.body) {
+        const body = await response.json().catch(() => null) as { error?: string } | null;
+        throw new Error(body?.error ?? "That could not be sent. Try again.");
+      }
+      for await (const line of lines(response.body)) {
+        if (line.type === "start") {
+          started = true;
+          conversationId = line.conversationId;
+          setPending((p) => p && { ...p, messageId: line.messageId });
+        } else if (line.type === "text") {
+          setPending((p) => p && { ...p, text: p.text + line.text });
+        }
+      }
+    } catch (cause) {
+      if (!started) {
+        setPending(null);
+        setDraft(content ?? "");
+        setError(cause instanceof Error ? cause.message : "That could not be sent. Try again.");
+        return;
+      }
+      // The connection dropped; the reply carries on and is picked up from its saved copy.
+      setPending(null);
+    }
+    if (conversation) router.refresh();
+    else router.push(`/chat/${conversationId}`);
+  }
+
+  function submit() {
+    const content = draft.trim();
+    if (content && !busy) void send(content);
+  }
+
+  async function stop(messageId: string) {
+    const result = await stopReply(messageId);
+    if (!result.ok) setError(result.error ?? "Could not stop the reply.");
+  }
+
+  const cost = messages.reduce((sum, m) => sum + (m.cost_usd ?? 0), 0);
+  const stoppable = live?.messageId ?? messages.find((m) => m.status === "streaming")?.id;
+
+  return (
+    <div className="flex h-dvh min-h-0">
+      <aside
+        aria-label="Conversations"
+        className={`${listOpen ? "flex" : "hidden"} w-full flex-none flex-col gap-3 border-r border-line bg-panel px-3 py-5 lg:flex lg:w-[260px]`}
+      >
+        <Link
+          href="/chat"
+          onClick={() => setListOpen(false)}
+          className="rounded-[8px] bg-accent px-3 py-2 text-center text-[13px] font-semibold text-ground! hover:bg-accent-bright"
+        >
+          New chat
+        </Link>
+        <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+          {conversations.length === 0
+            ? <p className="m-0 px-2 text-[13px] text-muted">No chats yet.</p>
+            : conversations.map((c) => (
+              <Link
+                key={c.id}
+                href={`/chat/${c.id}`}
+                onClick={() => setListOpen(false)}
+                aria-current={c.id === conversation?.id ? "page" : undefined}
+                className={`flex flex-col gap-0.5 rounded-[8px] px-2.5 py-2 text-[13px] ${
+                  c.id === conversation?.id ? "bg-card-raised" : "hover:bg-card"
+                }`}
+              >
+                <span className="truncate text-ink">{c.title}</span>
+                <span className="truncate text-[11px] text-faint">
+                  {modelLabel(models, c.model_id)} · {sinceWords(c.updated_at, new Date(now))}
+                </span>
+              </Link>
+            ))}
+        </div>
+      </aside>
+
+      <section
+        aria-label={conversation?.title ?? "New chat"}
+        className={`${listOpen ? "hidden" : "flex"} min-w-0 flex-1 flex-col lg:flex`}
+      >
+        <header className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
+          <button
+            type="button"
+            onClick={() => setListOpen(true)}
+            className="rounded-[8px] border border-line-strong bg-card px-2.5 py-1.5 text-[12px] text-ink lg:hidden"
+          >
+            All chats
+          </button>
+          <div className="min-w-0 flex-1">
+            <h1 className="m-0 truncate text-[16px] font-bold">{conversation?.title ?? "New chat"}</h1>
+            <p className="m-0 text-[12px] text-muted">
+              {conversation ? `${dollars(cost)} in this chat · ` : ""}
+              {dollars(spentUsd)} of ${capUsd} this month
+            </p>
+          </div>
+          <label className="flex max-w-full min-w-0 items-center gap-2 text-[12px] text-muted">
+            Model
+            <select
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              className="min-w-0 rounded-[8px] border border-line-strong bg-field px-2 py-1.5 text-[13px] text-ink"
+            >
+              {providers.map((p) => (
+                <optgroup key={p.id} label={p.label}>
+                  {models.filter((m) => m.provider_id === p.id && (m.enabled || m.id === model)).map((m) => (
+                    <option key={m.id} value={m.id} disabled={!m.enabled}>
+                      {m.hint ? `${m.label} · ${m.hint}` : m.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        </header>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6">
+          <div className="mx-auto flex max-w-[760px] flex-col gap-6">
+            {shown.length === 0 && !live ? (
+              <p className="m-0 text-[13px] text-muted">
+                Ask anything. The model you pick answers, and each reply shows what it cost.
+              </p>
+            ) : null}
+            {shown.map((m) => m.role === "user"
+              ? <Question key={m.id} text={m.content} />
+              : <Reply key={m.id} message={m} models={models} />)}
+            {live?.question ? <Question text={live.question} /> : null}
+            {live ? (
+              <div aria-busy="true">
+                <Byline label={modelLabel(models, model)} />
+                {live.text ? <Markdown text={live.text} /> : <Thinking />}
+              </div>
+            ) : null}
+            <div ref={end} />
+          </div>
+        </div>
+
+        <footer className="border-t border-line px-5 py-4">
+          <div className="mx-auto flex max-w-[760px] flex-col gap-2">
+            {error ? <p role="alert" className="m-0 text-[13px] text-bad">{error}</p> : null}
+            <form
+              className="flex items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit();
+              }}
+            >
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  // On a phone, Enter stays a new line; there is a Send button to tap.
+                  if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                  if (window.matchMedia("(pointer: coarse)").matches) return;
+                  e.preventDefault();
+                  submit();
+                }}
+                rows={Math.min(8, Math.max(2, draft.split("\n").length))}
+                aria-label="Message"
+                placeholder="Write a message"
+                className="min-w-0 flex-1 resize-none rounded-[10px] border border-line-strong bg-field px-3 py-2.5 text-[16px] text-ink sm:text-[14px]"
+              />
+              {busy ? (
+                <button
+                  type="button"
+                  disabled={!stoppable}
+                  onClick={() => stoppable && void stop(stoppable)}
+                  className="rounded-[10px] border border-line-strong bg-card-raised px-4 py-2.5 text-[13px] font-semibold text-ink disabled:opacity-50"
+                >
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!draft.trim()}
+                  className="rounded-[10px] border-0 bg-accent px-4 py-2.5 text-[13px] font-semibold text-ground disabled:opacity-50"
+                >
+                  Send
+                </button>
+              )}
+            </form>
+            {canRetry ? (
+              <button
+                type="button"
+                onClick={() => void send(null)}
+                className="self-start border-0 bg-transparent p-0 text-[13px] text-accent hover:text-accent-bright"
+              >
+                Try again with {modelLabel(models, model)}
+              </button>
+            ) : null}
+          </div>
+        </footer>
+      </section>
+    </div>
+  );
+}
+
+function Question({ text }: { text: string }) {
+  return (
+    <div className="max-w-[85%] self-end rounded-[12px] bg-card-raised px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+      {text}
+    </div>
+  );
+}
+
+function Reply({ message: m, models }: { message: MessageRow; models: ChatModelRow[] }) {
+  const tokens = (m.input_tokens ?? 0) + (m.cached_input_tokens ?? 0) + (m.cache_write_tokens ?? 0) + (m.output_tokens ?? 0);
+  return (
+    <div>
+      <Byline
+        label={modelLabel(models, m.model)}
+        detail={tokens > 0
+          ? `${tokens.toLocaleString("en-US")} tokens · ${m.cost_estimated ? "about " : ""}${dollars(m.cost_usd ?? 0)}`
+          : undefined}
+      />
+      {m.content ? <Markdown text={m.content} /> : m.status === "streaming" ? <Thinking /> : null}
+      {m.error || ENDED[m.status] ? (
+        <p className={`mt-2 mb-0 text-[12px] ${m.error ? "text-bad" : "text-warn"}`}>{m.error ?? ENDED[m.status]}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function Byline({ label, detail }: { label: string; detail?: string }) {
+  return (
+    <p className="mt-0 mb-1.5 text-[12px] text-faint">
+      <span className="font-semibold text-muted">{label}</span>
+      {detail ? ` · ${detail}` : null}
+    </p>
+  );
+}
+
+function Thinking() {
+  return <p role="status" className="m-0 animate-pulse text-[13px] text-muted">Thinking…</p>;
+}
+
+function modelLabel(models: ChatModelRow[], id: string | null): string {
+  return models.find((m) => m.id === id)?.label ?? id ?? "Unknown model";
+}
+
+/** Most replies cost a fraction of a cent, so small amounts keep more digits. */
+function dollars(usd: number): string {
+  return `$${usd.toFixed(usd > 0 && usd < 0.1 ? 4 : 2)}`;
+}
+
+async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<ChatLine> {
+  const reader = body.pipeThrough(new TextDecoderStream() as TransformStream<Uint8Array, string>).getReader();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const parts = (rest + value).split("\n");
+    rest = parts.pop() ?? "";
+    for (const part of parts) if (part) yield JSON.parse(part) as ChatLine;
+  }
+}

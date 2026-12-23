@@ -52,3 +52,10 @@ export async function runAutomation(
   revalidatePath("/automations");
   return { ok: true };
 }
+
+/** Ends a reply early; what was written so far is kept. */
+export async function stopReply(messageId: string): Promise<{ ok: boolean; error?: string }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("stop_chat_reply", { message: messageId });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}

@@ -8,3 +8,4 @@ export * from "./view/home.ts";
 export * from "./view/automations.ts";
 export * from "./view/brief.ts";
 export * from "./view/warnings.ts";
+export * from "./chat/index.ts";
