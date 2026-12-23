@@ -42,6 +42,8 @@ export interface HomeData {
   approvals: ApprovalView[];
   /** Automation names by id, to label their runs. */
   automationNames: Record<string, string>;
+  /** The latest morning brief, or null before the first. */
+  brief: { output: string; at: string } | null;
 }
 
 export interface AutomationsData {

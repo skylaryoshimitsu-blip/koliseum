@@ -9,13 +9,13 @@
  */
 
 import type {
-  Automation, Connection, ConnectionStatus, Event, Health, Project, Provider, Resource, Run,
+  Approval, Automation, Connection, ConnectionStatus, Event, Health, Project, Provider, Resource, Run,
   Store, SyncState, Timestamp, TriggerEvent,
 } from "../types.ts";
 import type { FetchLike } from "../adapters/impl/http.ts";
 import {
-  toAutomation, toConnection, toEvent, toProject, toResource, toRun,
-  type AutomationRow, type ConnectionRow, type EventRow, type ProjectRow, type ResourceRow,
+  toApproval, toAutomation, toConnection, toEvent, toProject, toResource, toRun,
+  type ApprovalRow, type AutomationRow, type ConnectionRow, type EventRow, type ProjectRow, type ResourceRow,
   type RunRow, type SyncStateRow,
 } from "./rows.ts";
 
@@ -295,6 +295,18 @@ export class PostgrestStore implements Store {
       prefer: "resolution=ignore-duplicates,return=representation",
     });
     return rows[0] ? toRun(rows[0]) : null;
+  }
+
+  async listRunningSessions(): Promise<Run[]> {
+    const { rows } = await this.#request<RunRow>("/runs?select=*&kind=eq.agent_session&status=eq.running");
+    return rows.map(toRun);
+  }
+
+  async listPendingApprovals(): Promise<Approval[]> {
+    const { rows } = await this.#request<ApprovalRow>(
+      "/approvals?select=*&decision=eq.pending&order=created_at",
+    );
+    return rows.map(toApproval);
   }
 
   async getRun(id: string): Promise<Run | null> {

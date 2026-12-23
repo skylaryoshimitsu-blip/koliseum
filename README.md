@@ -148,6 +148,10 @@ after the last run of an agent session closes. The session work report uses it.
 Each session gets one report, plus one per client project it worked on, and a
 client's report only holds what happened in that client's repos.
 
+The morning brief reads open pull requests live from GitHub, read-only, because a
+stored event only says a pull request was open when last seen. Home shows the
+latest brief from its run's `output`.
+
 To add one: write the job, then add its row in a migration, switched off. The
 owner switches it on from the Automations screen, which starts its two weeks of
 probation. Channel webhook addresses live in Vault as `discord_logs_webhook` and

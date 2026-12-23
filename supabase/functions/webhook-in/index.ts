@@ -655,6 +655,139 @@ async function refreshHealth(store, project, connections, now) {
   });
 }
 
+// ../../packages/core/src/view/home.ts
+var HOUR_MS = 60 * 60 * 1e3;
+var DAY_MS = 24 * HOUR_MS;
+var EXPIRY_WARNING_DAYS = 14;
+function connectionFlags(connections, now) {
+  return connections.map((connection) => {
+    const daysUntilExpiry = connection.expiresAt === null ? null : Math.floor((Date.parse(connection.expiresAt) - now.getTime()) / DAY_MS);
+    return {
+      connection,
+      daysUntilExpiry,
+      expiringSoon: daysUntilExpiry !== null && daysUntilExpiry <= EXPIRY_WARNING_DAYS,
+      healthy: connection.status === "ok"
+    };
+  }).sort((a, b) => a.connection.label.localeCompare(b.connection.label));
+}
+
+// ../../packages/core/src/jobs/automations/words.ts
+function manila(at) {
+  return new Date(at).toLocaleString("en-US", {
+    timeZone: "Asia/Manila",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit"
+  }).replace(/\u202f/g, " ");
+}
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+function groupBy(items, keyOf) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const item of items) groups.set(keyOf(item), [...groups.get(keyOf(item)) ?? [], item]);
+  return groups;
+}
+
+// ../../packages/core/src/jobs/automations/morning-brief.ts
+var DAY_MS2 = 24 * 60 * 6e4;
+var LOOKUP_TIMEOUT_MS = 1e4;
+var MAX_EVENTS = 500;
+var MAX_LISTED = 8;
+var MAX_TITLE = 70;
+var GATE = { spec: "Spec", prod_merge: "Prod merge", prod_sql: "Prod SQL" };
+async function morningBrief({ store, now, secret }) {
+  const since = new Date(now.getTime() - DAY_MS2).toISOString();
+  const [projects, connections, approvals, running, ready, failed2, pulls] = await Promise.all([
+    store.listProjects(),
+    store.listConnections(),
+    store.listPendingApprovals(),
+    store.listRunningSessions(),
+    store.listEventsSince("deployment.ready", since, MAX_EVENTS),
+    store.listEventsSince("deployment.error", since, MAX_EVENTS),
+    openPullRequests(store, secret)
+  ]);
+  const needsYou = [
+    ...approvals.map((a) => `Approve or reject: ${short(a.title)} (${GATE[a.gateType]})`),
+    ...projects.filter((p) => p.health === "failing").map((p) => `${p.name} is failing: ${short(p.healthReason ?? "no reason recorded")}`),
+    ...connectionFlags(connections, now).flatMap(({ connection: c, healthy, expiringSoon, daysUntilExpiry: days }) => {
+      if (expiringSoon) return [`${c.label} token ${days < 0 ? "has expired" : `expires in ${plural(days, "day")}`}`];
+      return healthy ? [] : [`${c.label} is not syncing (${c.status})`];
+    })
+  ];
+  const recent = (e) => Date.parse(e.occurredAt) >= Date.parse(since);
+  const worked = ready.filter(recent);
+  const broke = failed2.filter(recent);
+  const live = worked.filter((e) => e.payload["target"] === "production");
+  const deploys = [
+    ...broke.map((e) => failedDeploy(e, worked, projects)),
+    ...live.length > 0 ? [`Production: ${tally(live.map((e) => nameOf(e, projects)))}`] : [],
+    ...worked.length > live.length ? [`Previews: ${worked.length - live.length}`] : []
+  ];
+  const sessions = groupBy(running, (r) => r.claudeSessionId ?? r.id);
+  const inProgress = [...sessions.values()].map((runs) => {
+    const repos = runs.map((r) => r.repo?.split("/").at(-1) ?? "unknown repo").sort();
+    const started = runs.map((r) => r.startedAt).reduce((a, b) => Date.parse(a) < Date.parse(b) ? a : b);
+    return `${repos.join(", ")}: started ${manila(started)}`;
+  });
+  const sections = [
+    ["Needs you", needsYou, "Nothing"],
+    ["Deploys, last 24 hours", deploys, "None"],
+    ["Agent sessions in progress", inProgress, "None"],
+    [`Open PRs (${pulls.open.length})`, pulls.open.map(({ repo, pr }) => `${repo.split("/").at(-1)} [#${pr.number}](${pr.url}) ${short(pr.title)}${pr.draft ? " (draft)" : ""}`), "None"]
+  ];
+  if (pulls.unread.length > 0) {
+    sections.push(["Could not be read from GitHub", pulls.unread, ""]);
+  }
+  return {
+    title: `Morning brief: ${manila(now.toISOString()).split(", ").slice(0, 2).join(", ")}`,
+    summary: `${needsYou.length === 0 ? "Nothing needs you" : `${plural(needsYou.length, "thing")} ${needsYou.length === 1 ? "needs" : "need"} you`} \xB7 ${plural(worked.length + broke.length, "deploy")}, ${broke.length} failed \xB7 ${plural(pulls.open.length, "open PR")} \xB7 ${plural(sessions.size, "session")} in progress`,
+    output: sections.map(([heading, items, none]) => [
+      `**${heading}**`,
+      ...(items.length > 0 ? items.slice(0, MAX_LISTED) : [none]).map((i) => `\u2022 ${i}`),
+      ...items.length > MAX_LISTED ? [`\u2022 and ${items.length - MAX_LISTED} more`] : []
+    ].join("\n")).join("\n\n")
+  };
+}
+async function openPullRequests(store, secret) {
+  const open = [];
+  const unread = [];
+  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
+  const connections = (await store.listConnections()).filter((c) => c.provider === "github");
+  await Promise.all(connections.map(async (connection) => {
+    const token = secret(connection.secretName);
+    const repos = (await store.listResources(connection.id)).filter((r) => !r.hidden && !r.archived);
+    await Promise.all(repos.map(async ({ name: repo }) => {
+      try {
+        if (!token) throw new Error("no token");
+        const pulls = await new GitHubAdapter({ token }).listOpenPullRequests(repo, signal);
+        open.push(...pulls.map((pr) => ({ repo, pr })));
+      } catch {
+        unread.push(repo.split("/").at(-1));
+      }
+    }));
+  }));
+  open.sort((a, b) => b.pr.updatedAt.localeCompare(a.pr.updatedAt));
+  return { open, unread: unread.sort() };
+}
+function failedDeploy(e, worked, projects) {
+  const { project, target, error } = e.payload;
+  const fixed = worked.some((w) => w.payload["project"] === project && w.payload["target"] === target && Date.parse(w.occurredAt) > Date.parse(e.occurredAt));
+  return `Failed: ${nameOf(e, projects)} ${String(target)}: ${short(String(error ?? "no reason given"))}` + (fixed ? " (a later one worked)" : "");
+}
+function nameOf(e, projects) {
+  return projects.find((p) => p.id === e.projectId)?.name ?? String(e.payload["project"] ?? "Unknown");
+}
+function tally(names) {
+  return [...groupBy(names, (n) => n)].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).map(([name, all]) => `${name} ${all.length}`).join(", ");
+}
+function short(text) {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > MAX_TITLE ? `${line.slice(0, MAX_TITLE - 1)}\u2026` : line;
+}
+
 // ../../packages/core/src/jobs/automations/report-pdf.ts
 var PAGE3 = [612, 792];
 var MARGIN = 62;
@@ -722,7 +855,7 @@ function wrap(text, font, size, width) {
 var SESSION_FINISHED = "run.finished";
 var SETTLE_MS = 10 * 6e4;
 var RUN_NOW_MS = 30 * 24 * 60 * 6e4;
-var LOOKUP_TIMEOUT_MS = 1e4;
+var LOOKUP_TIMEOUT_MS2 = 1e4;
 var NO_SUMMARY = "Ended without a written summary.";
 var OWN = "own";
 async function finishedSessions(store, since, now, settleMs = SETTLE_MS) {
@@ -790,11 +923,6 @@ ${s.items.map((i) => `\u2022 ${i}`).join("\n")}`)].join("\n"),
     }
   };
 }
-function groupBy(items, keyOf) {
-  const groups = /* @__PURE__ */ new Map();
-  for (const item of items) groups.set(keyOf(item), [...groups.get(keyOf(item)) ?? [], item]);
-  return groups;
-}
 function audienceOf(run, projects) {
   const project = projects.find((p) => p.id === run.projectId);
   return project?.kind === "client" ? project.id : OWN;
@@ -826,7 +954,7 @@ async function pullRequests(runs, store, secret) {
   const links = runs.flatMap((r) => r.pullRequests.map((p) => ({ repo: r.repo ?? "", ...p }))).sort((a, b) => a.repo.localeCompare(b.repo) || (a.number ?? 0) - (b.number ?? 0));
   if (links.length === 0) return [];
   const tokens = (await store.listConnections()).filter((c) => c.provider === "github").map((c) => secret(c.secretName)).filter((t) => t !== void 0);
-  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS2);
   return await Promise.all(links.map(async ({ repo, number, url }) => {
     let found = null;
     for (const token of tokens) {
@@ -836,22 +964,9 @@ async function pullRequests(runs, store, secret) {
     return `#${number ?? "?"} ${found ? `${found.title} (${found.state})` : "(could not be read from GitHub)"}` + (url ? `: ${url}` : "");
   }));
 }
-function manila(at) {
-  return new Date(at).toLocaleString("en-US", {
-    timeZone: "Asia/Manila",
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit"
-  }).replace(/\u202f/g, " ");
-}
 function duration(seconds) {
   const minutes = Math.round(seconds / 60);
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
-}
-function plural(n, word) {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
 // ../../packages/core/src/jobs/automations/actions.ts
@@ -865,6 +980,11 @@ var AUTOMATION_ACTIONS = {
     description: "What a session did, its PRs and time, with a PDF",
     channel: "reports",
     run: workReport
+  },
+  "morning.brief": {
+    description: "What needs you, deploys, open PRs and sessions in progress",
+    channel: "logs",
+    run: morningBrief
   }
 };
 async function engineCheck({ store }) {
@@ -918,7 +1038,7 @@ function allowed(field, index) {
 }
 
 // ../../packages/core/src/jobs/automations/run-automations.ts
-var DAY_MS = 24 * 60 * 6e4;
+var DAY_MS3 = 24 * 60 * 6e4;
 var EVENTS_PER_PASS = 50;
 async function runAutomations(input) {
   const { store, now } = input;
@@ -947,7 +1067,7 @@ async function due(store, automation, enabledAt, now) {
     return [{ key: `schedule:${at.toISOString()}`, event: null }];
   }
   if (trigger.kind === "event") {
-    const since = new Date(Math.max(Date.parse(enabledAt), now.getTime() - DAY_MS)).toISOString();
+    const since = new Date(Math.max(Date.parse(enabledAt), now.getTime() - DAY_MS3)).toISOString();
     const events = trigger.type === SESSION_FINISHED ? await finishedSessions(store, since, now) : await store.listEventsSince(trigger.type, since, EVENTS_PER_PASS);
     return events.filter((e) => Object.entries(trigger.filters).every(([k, v]) => e.payload[k] === v)).reverse().map((event) => ({ key: `event:${event.source}:${event.externalId}`, event }));
   }
@@ -1157,6 +1277,17 @@ var toEvent = (r) => ({
   externalId: r.external_id,
   occurredAt: r.occurred_at,
   payload: r.payload ?? {}
+});
+var toApproval = (r) => ({
+  id: r.id,
+  runId: r.run_id,
+  gateType: r.gate_type,
+  title: r.title,
+  detail: r.detail,
+  decision: r.decision,
+  decidedFrom: r.decided_from,
+  decidedAt: r.decided_at,
+  createdAt: r.created_at
 });
 var toRun = (r) => ({
   id: r.id,
@@ -1434,6 +1565,16 @@ var PostgrestStore = class {
     });
     return rows[0] ? toRun(rows[0]) : null;
   }
+  async listRunningSessions() {
+    const { rows } = await this.#request("/runs?select=*&kind=eq.agent_session&status=eq.running");
+    return rows.map(toRun);
+  }
+  async listPendingApprovals() {
+    const { rows } = await this.#request(
+      "/approvals?select=*&decision=eq.pending&order=created_at"
+    );
+    return rows.map(toApproval);
+  }
   async getRun(id) {
     const { rows } = await this.#request(`/runs?select=*&id=eq.${encodeURIComponent(id)}`);
     return rows[0] ? toRun(rows[0]) : null;
@@ -1470,7 +1611,7 @@ var PostgrestStore = class {
 
 // src/webhook.ts
 var MAX_BODY_BYTES = 5 * 1024 * 1024;
-var LOOKUP_TIMEOUT_MS2 = 5e3;
+var LOOKUP_TIMEOUT_MS3 = 5e3;
 var PROVIDERS = {
   github: { secretName: "GITHUB_WEBHOOK_SECRET", header: "x-hub-signature-256", prefix: "sha256=", algorithm: "SHA-256" },
   vercel: { secretName: "VERCEL_WEBHOOK_SECRET", header: "x-vercel-signature", prefix: "", algorithm: "SHA-1" }
@@ -1515,7 +1656,7 @@ Deno.serve(async (req) => {
       collect: async (resource, connection) => {
         const token = Deno.env.get(connection.secretName);
         if (!token) return [];
-        return await new VercelAdapter({ token }).collectEvents(resource, AbortSignal.timeout(LOOKUP_TIMEOUT_MS2));
+        return await new VercelAdapter({ token }).collectEvents(resource, AbortSignal.timeout(LOOKUP_TIMEOUT_MS3));
       }
     });
     console.log(`webhook-in: ${provider} ${kind} ${result.outcome}: ${result.detail}`);
