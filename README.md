@@ -200,10 +200,16 @@ Models can look things up while they reply: projects, activity, build logs, agen
 sessions, approvals, tasks and automations. `chat/tools.ts` lists the tools. Each
 one calls a `chat_read_...` function with the owner's own sign-in, never the service
 key, so row level security applies, and those functions decide how little of a
-client's project is shown: status, titles and links. Nothing a model can call
+client's project is shown: status, titles and links. None of these lookups
 changes anything. What was looked up is kept in `messages.lookups`, and the monthly
 limit is checked again between lookups. `chat_models.tools` turns this off for a
 model that cannot use tools: set it to `none`.
+
+Models set to `act` can also suggest: make a task, decide an approval, run an
+automation. A suggestion only writes a row in `chat_actions`; the card under the
+reply reads the real approval or automation from `chat_cards`. The page's Confirm
+calls `confirm_chat_action`, which uses the same functions as Home and Automations.
+No tool reaches it, so a model cannot confirm its own suggestion.
 
 Old chats come in through `/chat/import`. The export is opened in the browser and
 only its text goes to `import_chats`; `read-export.ts` knows both formats. A chat

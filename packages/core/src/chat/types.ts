@@ -2,7 +2,7 @@
 
 import type { ModelMessage, ModelProtocol } from "../adapters/models.ts";
 import type { ImportSource } from "./read-export.ts";
-import type { Decision, Timestamp } from "../types.ts";
+import type { Decision, GateType, Timestamp } from "../types.ts";
 
 export interface ModelProviderRow {
   id: string;
@@ -28,9 +28,11 @@ export interface ChatModelRow {
   options: Record<string, unknown>;
   enabled: boolean;
   sort: number;
-  /** What it may use in chat. */
-  tools: "none" | "read";
+  tools: ToolLevel;
 }
+
+/** What a model may use in chat: nothing, lookups, or lookups and cards that suggest an action. */
+export type ToolLevel = "none" | "read" | "act";
 
 /** Something a reply looked up. Kept with it, so there is a record. */
 export interface Lookup {
@@ -75,6 +77,26 @@ export interface ChatFilter {
 export interface ChatSpecRow {
   message_id: string;
   decision: Decision;
+}
+
+/** An action a reply suggested, read from what it would act on. Nothing happens until it is confirmed. */
+export interface ChatCardRow {
+  id: string;
+  message_id: string;
+  kind: "task" | "approval" | "automation";
+  state: "suggested" | "confirmed" | "dismissed";
+  title: string;
+  /** The task's spec, or the approval's detail. */
+  detail: string | null;
+  project: string | null;
+  settled_at: Timestamp | null;
+  /** For an approval: what was suggested, and where it stands now. */
+  decision: Exclude<Decision, "pending"> | null;
+  gate_type: GateType | null;
+  approval_decision: Decision | null;
+  /** For an automation. */
+  automation_on: boolean | null;
+  notify: "discord" | "home" | "both" | null;
 }
 
 export interface MessageRow {

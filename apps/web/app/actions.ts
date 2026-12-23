@@ -87,3 +87,20 @@ export async function sendAsSpec(messageId: string, title: string, spec: string)
   revalidatePath("/");
   return { ok: true };
 }
+
+/** Does what a card under a reply says. The database settles a card only once. */
+export async function confirmChatAction(cardId: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("confirm_chat_action", { action: cardId });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/");
+  revalidatePath("/automations");
+  return { ok: true };
+}
+
+/** Puts a card away without doing anything. */
+export async function dismissChatAction(cardId: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("dismiss_chat_action", { action: cardId });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
