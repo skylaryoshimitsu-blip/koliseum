@@ -105,7 +105,7 @@ export function Placeholder({ title, note }: { title: string; note: string }) {
   );
 }
 
-const RUN_STATUS_LABEL: Record<RunStatus, string> = {
+export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   running: "Running",
   succeeded: "Succeeded",
   failed: "Failed",

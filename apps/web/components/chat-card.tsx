@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { ChatCardRow } from "@koliseum/core";
+import { RUN_STATUS_LABEL, RunStatusDot } from "./bits.tsx";
 import { confirmChatAction, dismissChatAction, type ActionResult } from "@/app/actions.ts";
 
 const GATE = { spec: "spec", prod_merge: "production merge", prod_sql: "production SQL" };
@@ -41,7 +42,7 @@ export function ChatCard({ card }: { card: ChatCardRow }) {
           {card.detail}
         </p>
       ) : null}
-      {card.state === "confirmed" ? <p className="mt-2.5 mb-0 text-[12px] text-good">{done}</p>
+      {card.state === "confirmed" ? <div className="mt-2.5 text-[12px] text-good">{done}</div>
         : card.state === "dismissed" ? <p className="mt-2.5 mb-0 text-[12px] text-faint">Dismissed. Nothing was done.</p>
         : overtaken ? <p className="mt-2.5 mb-0 text-[12px] text-faint">Already {card.approval_decision} somewhere else.</p>
         : (
@@ -72,6 +73,20 @@ export function ChatCard({ card }: { card: ChatCardRow }) {
   );
 }
 
+/** How the run went, once it has finished. The chat looks again until then. */
+function RunResult({ card: { run_status: status, run_summary: summary } }: { card: ChatCardRow }) {
+  if (!status) return <>Started. <Link href="/automations">See the result on Automations</Link></>;
+  return (
+    <span role="status" className="flex gap-2 text-[13px]">
+      <RunStatusDot status={status} />
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <span className="font-semibold text-ink">{status === "running" ? "Running now…" : RUN_STATUS_LABEL[status]}</span>
+        {summary ? <span className={`block ${status === "failed" ? "text-bad" : "text-muted"}`}>{summary}</span> : null}
+      </span>
+    </span>
+  );
+}
+
 function words(card: ChatCardRow) {
   if (card.kind === "task") {
     return {
@@ -85,7 +100,7 @@ function words(card: ChatCardRow) {
       heading: "Run an automation",
       effect: `Confirm runs it once, now.${card.automation_on ? "" : " It is switched off, and stays off."}` +
         (card.notify === "home" ? "" : " It can post to Discord."),
-      done: <>Started. <Link href="/automations">See the result on Automations</Link></>,
+      done: <RunResult card={card} />,
     };
   }
   const gate = GATE[card.gate_type ?? "spec"];

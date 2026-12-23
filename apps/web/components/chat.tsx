@@ -73,12 +73,14 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
   const last = messages.at(-1);
   const canRetry = !busy && last?.role === "assistant" && (last.status === "failed" || last.status === "refused");
 
-  // A reply still being written from another tab, or from before a reload.
+  // A reply still being written from another tab, or from before a reload, or a
+  // run that a card started.
+  const unfinished = elsewhere || cards.some((c) => c.run_status === "running");
   useEffect(() => {
-    if (!elsewhere) return;
+    if (!unfinished) return;
     const timer = setInterval(() => router.refresh(), RECHECK_MS);
     return () => clearInterval(timer);
-  }, [elsewhere, router]);
+  }, [unfinished, router]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });

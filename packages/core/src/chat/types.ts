@@ -3,7 +3,7 @@
 import type { ModelProtocol } from "../adapters/models.ts";
 import type { FileKind } from "./files.ts";
 import type { ImportSource } from "./read-export.ts";
-import type { Decision, GateType, Timestamp } from "../types.ts";
+import type { Decision, GateType, RunStatus, Timestamp } from "../types.ts";
 
 export interface ModelProviderRow {
   id: string;
@@ -100,6 +100,9 @@ export interface ChatCardRow {
   /** For an automation. */
   automation_on: boolean | null;
   notify: "discord" | "home" | "both" | null;
+  /** How the run it started went. Null until confirmed. */
+  run_status: RunStatus | null;
+  run_summary: string | null;
 }
 
 export interface MessageRow {
