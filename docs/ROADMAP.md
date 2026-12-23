@@ -58,6 +58,8 @@ The chat model gets tools that act on Koliseum itself, through the model-provide
 
 **Status: not started.**
 
+Pilot: this line was added by a Claude Code session that Koliseum started.
+
 Start Claude Code tasks from the dashboard, from spec to merge with gates.
 Self-learning notes change the system only after Golden confirms.
 
