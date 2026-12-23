@@ -1,7 +1,7 @@
 /** Small shared pieces, so colour and wording stay consistent across sections. */
 
 import Link from "next/link";
-import type { Health, Provider, RunStatus, RunView, Severity } from "@koliseum/core";
+import type { Health, Provider, Run, RunStatus, RunView, Severity } from "@koliseum/core";
 
 export const HEALTH_COLOUR: Record<Health, string> = {
   healthy: "text-good",
@@ -133,13 +133,25 @@ export function RunStatusDot({ status }: { status: RunStatus }) {
   );
 }
 
+function runName(run: Run, automationNames: Record<string, string>): string {
+  if (run.kind === "automation") {
+    return automationNames[run.automationId ?? ""] ?? "Deleted automation";
+  }
+  return run.repo ?? "unknown repo";
+}
+
 /**
  * A list of agent runs, newest first. Shared by Home (showProject, so each run
  * links to the project its repo is grouped into) and a project page (where the
  * project is already known, so the label is left off).
  */
 export function RunList(
-  { runs, now, showProject = true }: { runs: RunView[]; now: Date; showProject?: boolean },
+  { runs, now, automationNames = {}, showProject = true }: {
+    runs: RunView[];
+    now: Date;
+    automationNames?: Record<string, string>;
+    showProject?: boolean;
+  },
 ) {
   if (runs.length === 0) {
     return (
@@ -155,8 +167,8 @@ export function RunList(
           <RunStatusDot status={run.status} />
           <span className="min-w-0 flex-1 text-[13px]">
             <span className="flex flex-wrap items-baseline gap-x-2">
-              <span className="font-medium">{run.repo ?? "unknown repo"}</span>
-              {showProject
+              <span className="font-medium">{runName(run, automationNames)}</span>
+              {showProject && (project || run.kind === "agent_session")
                 ? (project ? (
                     <Link href={`/projects/${project.id}`} className="text-[11px] text-accent">
                       {project.name}
@@ -173,14 +185,18 @@ export function RunList(
               ) : null}
             </span>
             <span className="text-[12px] text-muted">
-              {run.branch ? <span className="font-mono text-[11px]">{run.branch}</span> : null}
-              {run.branch ? " · " : ""}
-              {run.commits} commit{run.commits === 1 ? "" : "s"}
-              {" · "}
-              {run.pushes} push{run.pushes === 1 ? "" : "es"}
-              {run.pullRequests.length > 0
-                ? ` · ${run.pullRequests.length} PR${run.pullRequests.length === 1 ? "" : "s"}`
-                : ""}
+              {run.kind === "agent_session" ? (
+                <>
+                  {run.branch ? <span className="font-mono text-[11px]">{run.branch}</span> : null}
+                  {run.branch ? " · " : ""}
+                  {run.commits} commit{run.commits === 1 ? "" : "s"}
+                  {" · "}
+                  {run.pushes} push{run.pushes === 1 ? "" : "es"}
+                  {run.pullRequests.length > 0
+                    ? ` · ${run.pullRequests.length} PR${run.pullRequests.length === 1 ? "" : "s"}`
+                    : ""}
+                </>
+              ) : null}
               {run.summary ? <span className="block whitespace-pre-line text-faint">{run.summary}</span> : null}
             </span>
           </span>

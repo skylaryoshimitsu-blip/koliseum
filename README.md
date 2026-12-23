@@ -135,6 +135,19 @@ database. With JWT verification on, the scheduled call would be rejected at the
 edge before the function ran, which looks like a bad secret rather than a
 deploy setting.
 
+### Automations
+
+Each row of `automations` names a job in `packages/core/src/jobs/automations/actions.ts`
+and what sets it off: an event type, a schedule (cron, Asia/Manila time) or only
+Run now. The engine runs whatever is due after each sync, and `webhook-in` does
+the same after storing an event. Every execution is a row in `runs`, unique per
+trigger, so the same event or scheduled time never runs twice.
+
+To add one: write the job, then add its row in a migration, switched off. The
+owner switches it on from the Automations screen, which starts its two weeks of
+probation. Channel webhook addresses live in Vault as `discord_logs_webhook` and
+`discord_reports_webhook`.
+
 ## Working rules
 
 - **Never force-push.** Not `--force`, not `--force-with-lease`, in any spelling.

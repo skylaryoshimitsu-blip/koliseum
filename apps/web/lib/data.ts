@@ -7,14 +7,14 @@
  */
 
 import {
-  toApproval, toConnection, toProject, toResource, toRun, toStoredEvent, toSyncState,
-  type ApprovalRow, type ConnectionRow, type ProjectRow, type ResourceRow,
+  automationViews, toApproval, toAutomation, toConnection, toProject, toResource, toRun, toStoredEvent, toSyncState,
+  type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type ProjectRow, type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import {
   EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
-  type ApprovalView, type HomeData, type ProjectDetail,
+  type ApprovalView, type AutomationsData, type HomeData, type ProjectDetail,
 } from "./shapes.ts";
 import type { Connection, Project, SyncState } from "@koliseum/core";
 
@@ -25,7 +25,7 @@ export type { HomeData, ProjectDetail } from "./shapes.ts";
 export async function loadHome(): Promise<HomeData> {
   const supabase = await createClient();
 
-  const [projects, resources, events, connections, syncStates, settings, runs, approvals] =
+  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations] =
     await Promise.all([
       supabase.from("projects").select("*"),
       supabase.from("resources").select("*").eq("archived", false),
@@ -48,6 +48,7 @@ export async function loadHome(): Promise<HomeData> {
         .select("*, runs(repo, branch)")
         .eq("decision", "pending")
         .order("created_at", { ascending: false }),
+      supabase.from("automations").select("id, name"),
     ]);
 
   const settingsMap: Record<string, unknown> = {};
@@ -56,6 +57,9 @@ export async function loadHome(): Promise<HomeData> {
   }
 
   return {
+    automationNames: Object.fromEntries(
+      ((automations.data ?? []) as { id: string; name: string }[]).map((a) => [a.id, a.name]),
+    ),
     settings: settingsMap,
     projects: (projects.data ?? []).map((r) => toProject(r as ProjectRow)),
     resources: (resources.data ?? []).map((r) => toResource(r as ResourceRow)),
@@ -112,6 +116,25 @@ export async function loadProject(projectId: string): Promise<ProjectDetail> {
     resources,
     events: (eventRows ?? []).map((r) => toStoredEvent(r as EventRow)),
     runs: (runRows ?? []).map((r) => toRun(r as RunRow)),
+  };
+}
+
+export async function loadAutomations(now: Date): Promise<AutomationsData> {
+  const supabase = await createClient();
+  const [automations, stats] = await Promise.all([
+    supabase.from("automations").select("*, runs(*)")
+      .order("created_at")
+      .order("started_at", { referencedTable: "runs", ascending: false })
+      .limit(1, { referencedTable: "runs" }),
+    supabase.from("automation_stats").select("*"),
+  ]);
+  const rows = (automations.data ?? []) as (AutomationRow & { runs: RunRow[] })[];
+  const statRows = (stats.data ?? []) as AutomationStatsRow[];
+  return {
+    views: automationViews(
+      rows.map(toAutomation), statRows, rows.flatMap((r) => r.runs.map(toRun)), now,
+    ),
+    runsLastDay: statRows.reduce((sum, s) => sum + s.last_day, 0),
   };
 }
 

@@ -109,7 +109,10 @@ export interface Run {
   kind: "agent_session" | "automation";
   status: RunStatus;
   source: string;
-  claudeSessionId: string;
+  /** The agent-kit session; null on an automation's run. */
+  claudeSessionId: string | null;
+  /** The automation this is a run of; null on a session's run. */
+  automationId: string | null;
   repo: string | null;
   branch: string | null;
   headSha: string | null;
@@ -117,11 +120,41 @@ export interface Run {
   pushes: number;
   pullRequests: { url?: string; number?: number; title?: string }[];
   summary: string | null;
+  /** The full text an automation produced. */
+  output: string | null;
   costUsd: number | null;
   startedAt: Timestamp;
   finishedAt: Timestamp | null;
   /** The last time the session reported in. */
   lastSeenAt: Timestamp;
+}
+
+export type AutomationNotify = "discord" | "home" | "both";
+export type AutomationGate = "none" | "before_send" | "prod_merge" | "prod_sql";
+
+/** What sets an automation off. Cron expressions are in Asia/Manila time. */
+export type AutomationTrigger =
+  | { kind: "event"; type: string; filters: Record<string, unknown> }
+  | { kind: "schedule"; cron: string }
+  | { kind: "manual" };
+
+/** A row of `public.automations`. */
+export interface Automation {
+  id: string;
+  name: string;
+  trigger: AutomationTrigger;
+  /** The named job it runs; see jobs/automations/actions.ts. */
+  action: string;
+  gate: AutomationGate;
+  notify: AutomationNotify;
+  enabled: boolean;
+  enabledAt: Timestamp | null;
+  probationUntil: Timestamp | null;
+}
+
+/** An event an automation may run on, with the project it belongs to. */
+export interface TriggerEvent extends Event {
+  projectId: string | null;
 }
 
 /** The kind of gate an approval represents. */
@@ -186,5 +219,17 @@ export interface Store {
     projectId: string,
     health: Health,
     reason: string | null,
+  ): Promise<void>;
+  listAutomations(): Promise<Automation[]>;
+  /** Events of one type stored since `since`, newest first. */
+  listEventsSince(type: string, since: Timestamp, limit: number): Promise<TriggerEvent[]>;
+  /** Start a run for one trigger. Null when that trigger already has a run. */
+  startAutomationRun(
+    automationId: string, triggerKey: string, projectId: string | null,
+  ): Promise<Run | null>;
+  getRun(id: string): Promise<Run | null>;
+  finishRun(
+    id: string,
+    result: { status: "succeeded" | "failed"; summary: string; output: string | null },
   ): Promise<void>;
 }

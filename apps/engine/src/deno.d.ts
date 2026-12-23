@@ -20,3 +20,8 @@ declare namespace Deno {
     handler: (request: Request) => Response | Promise<Response>,
   ): unknown;
 }
+
+/** Supabase's Edge runtime: keeps the function alive for work after the response. */
+declare namespace EdgeRuntime {
+  function waitUntil(promise: Promise<unknown>): void;
+}

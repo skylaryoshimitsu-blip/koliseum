@@ -7,7 +7,7 @@
  */
 
 import type {
-  Approval, Connection, ConnectionStatus, Decision, DecidedFrom, Event,
+  Approval, Automation, Connection, ConnectionStatus, Decision, DecidedFrom, Event,
   GateType, Health, Project, Provider, Resource,
   Run, RunStatus, Severity, SyncState,
 } from "../types.ts";
@@ -75,7 +75,8 @@ export interface RunRow {
   kind: Run["kind"];
   status: RunStatus;
   source: string;
-  claude_session_id: string;
+  claude_session_id: string | null;
+  automation_id: string | null;
   repo: string | null;
   branch: string | null;
   head_sha: string | null;
@@ -83,6 +84,7 @@ export interface RunRow {
   pushes: number;
   prs: Run["pullRequests"] | null;
   summary: string | null;
+  output: string | null;
   cost_usd: number | null;
   started_at: string;
   finished_at: string | null;
@@ -152,6 +154,7 @@ export const toRun = (r: RunRow): Run => ({
   status: r.status,
   source: r.source,
   claudeSessionId: r.claude_session_id,
+  automationId: r.automation_id,
   repo: r.repo,
   branch: r.branch,
   headSha: r.head_sha,
@@ -159,12 +162,42 @@ export const toRun = (r: RunRow): Run => ({
   pushes: r.pushes,
   pullRequests: r.prs ?? [],
   summary: r.summary,
+  output: r.output,
   costUsd: r.cost_usd,
   startedAt: r.started_at,
   finishedAt: r.finished_at,
   lastSeenAt: r.last_seen_at,
 });
 
+export interface AutomationRow {
+  id: string;
+  name: string;
+  trigger_kind: Automation["trigger"]["kind"];
+  trigger: { type?: string; filters?: Record<string, unknown>; cron?: string };
+  action: string;
+  gate: Automation["gate"];
+  notify: Automation["notify"];
+  enabled: boolean;
+  enabled_at: string | null;
+  probation_until: string | null;
+}
+
+function toTrigger(r: AutomationRow): Automation["trigger"] {
+  switch (r.trigger_kind) {
+    case "event":
+      return { kind: "event", type: r.trigger.type ?? "", filters: r.trigger.filters ?? {} };
+    case "schedule":
+      return { kind: "schedule", cron: r.trigger.cron ?? "" };
+    case "manual":
+      return { kind: "manual" };
+  }
+}
+
+export const toAutomation = (r: AutomationRow): Automation => ({
+  id: r.id, name: r.name, trigger: toTrigger(r), action: r.action,
+  gate: r.gate, notify: r.notify, enabled: r.enabled,
+  enabledAt: r.enabled_at, probationUntil: r.probation_until,
+});
 
 /**
  * An event as stored, keeping the identifiers the table holds.

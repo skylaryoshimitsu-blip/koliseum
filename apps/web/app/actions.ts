@@ -27,3 +27,28 @@ export async function decideApproval(
   revalidatePath("/");
   return { ok: true, changed: data === true };
 }
+
+export async function setAutomationEnabled(
+  automationId: string,
+  on: boolean,
+): Promise<{ ok: boolean; error?: string }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_automation_enabled", {
+    automation_id: automationId,
+    turn_on: on,
+  });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/automations");
+  return { ok: true };
+}
+
+/** Starts the run; the page shows its result when the engine has finished it. */
+export async function runAutomation(
+  automationId: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("run_automation", { automation_id: automationId });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/automations");
+  return { ok: true };
+}

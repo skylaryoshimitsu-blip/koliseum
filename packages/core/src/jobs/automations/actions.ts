@@ -1,0 +1,52 @@
+/**
+ * The named jobs an automation can run.
+ *
+ * Read-only towards every provider: an action reports, it never writes to
+ * GitHub, Vercel or another Supabase project.
+ */
+
+import type { Automation, Store, TriggerEvent } from "../../types.ts";
+
+export interface ActionContext {
+  automation: Automation;
+  /** The event that set it off, or null on a schedule or Run now. */
+  event: TriggerEvent | null;
+  store: Store;
+  now: Date;
+}
+
+export interface ActionResult {
+  /** One line, for the run lists. */
+  summary: string;
+  /** The full text to post. Defaults to the summary. */
+  output?: string;
+}
+
+export interface AutomationAction {
+  /** Shown under the automation's name. */
+  description: string;
+  /** The Discord channel its output goes to. */
+  channel: "logs" | "reports";
+  run(context: ActionContext): Promise<ActionResult>;
+}
+
+export const AUTOMATION_ACTIONS: Record<string, AutomationAction> = {
+  "engine.check": {
+    description: "Connections syncing and projects failing",
+    channel: "logs",
+    run: engineCheck,
+  },
+};
+
+async function engineCheck({ store }: ActionContext): Promise<ActionResult> {
+  const [connections, projects] = await Promise.all([store.listConnections(), store.listProjects()]);
+  const down = connections.filter((c) => c.status !== "ok").map((c) => c.label);
+  const failing = projects.filter((p) => p.health === "failing").map((p) => p.name);
+  const named = (names: string[]) => (names.length > 0 ? ` (${names.join(", ")})` : "");
+  return {
+    summary:
+      `${connections.length - down.length} of ${connections.length} connections syncing` +
+      (down.length > 0 ? `, not syncing: ${down.join(", ")}` : "") +
+      ` · ${failing.length} of ${projects.length} projects failing${named(failing)}`,
+  };
+}

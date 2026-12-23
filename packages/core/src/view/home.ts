@@ -251,7 +251,8 @@ export function projectForRun(
   resources: Resource[],
   projectsById: Map<string, Project>,
 ): Project | null {
-  if (run.repo === null) return null;
+  // An automation has no repo; its run carries the project of its event.
+  if (run.repo === null) return run.projectId ? projectsById.get(run.projectId) ?? null : null;
   const match = resources.find(
     (r) => r.name === run.repo && r.projectId !== null,
   );

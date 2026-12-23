@@ -37,9 +37,9 @@ const connection = (o: Partial<Connection> = {}): Connection => ({
 
 const run = (o: Partial<Run> = {}): Run => ({
   id: "run1", taskId: null, projectId: null, kind: "agent_session",
-  status: "succeeded", source: "agent-kit", claudeSessionId: "s1",
+  status: "succeeded", source: "agent-kit", claudeSessionId: "s1", automationId: null,
   repo: "owner/repo", branch: "main", headSha: null, commits: 0, pushes: 0,
-  pullRequests: [], summary: null, costUsd: null,
+  pullRequests: [], summary: null, output: null, costUsd: null,
   startedAt: NOW.toISOString(), finishedAt: null,
   lastSeenAt: NOW.toISOString(), ...o,
 });
