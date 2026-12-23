@@ -1,24 +1,38 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LOOKUP_TOOLS, LookupError, lookupLabel, lookUp, type LookupContext } from "../tools.ts";
+import { LookupError, lookupLabel, lookUp, toolsFor, type LookupContext } from "../tools.ts";
 
 const ID = "00000000-0000-0000-0000-0000000000e1";
 const KEY = `abc123${"d4".repeat(20)}`;
 
-function context(read: LookupContext["read"]): LookupContext {
-  return { read, secret: (name) => name === "VERCEL_TOKEN_OWN" ? "vercel-token" : undefined, signal: new AbortController().signal };
+function context(rpc: LookupContext["rpc"], level: LookupContext["level"] = "read"): LookupContext {
+  return { rpc, message: "m1", level, secret: (name) => name === "VERCEL_TOKEN_OWN" ? "vercel-token" : undefined, signal: new AbortController().signal };
 }
 const call = (name: string, args: Record<string, unknown> = {}) => ({ id: "1", name, arguments: args });
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("lookUp", () => {
-  it("only ever calls functions that read", async () => {
+  it("only ever calls functions that read, unless it may suggest", async () => {
     const called: string[] = [];
-    for (const { name } of LOOKUP_TOOLS) {
+    for (const { name } of toolsFor("act")) {
       await lookUp(call(name, { project: "Bakery", id: ID }), context(async (fn) => { called.push(fn); return {}; }));
     }
-    expect(called).toHaveLength(LOOKUP_TOOLS.length);
+    expect(called).toHaveLength(toolsFor("read").length);
     expect(called.every((fn) => fn.startsWith("chat_read_"))).toBe(true);
+    expect(toolsFor("none")).toEqual([]);
+  });
+
+  it("suggests for the reply being written, whatever the model puts in", async () => {
+    const rpc = vi.fn(async () => ({ card: "shown" }));
+    const act = (name: string, args: Record<string, unknown>) => lookUp(call(name, args), context(rpc, "act"));
+    await act("suggest_decision", { id: ID, decision: "approved", message: "another" });
+    expect(rpc).toHaveBeenLastCalledWith("chat_suggest_decision", { message: "m1", approval: ID, decision: "approved" }, expect.anything());
+    await act("suggest_task", { title: " Fix it ", spec: "Do this", project: "" });
+    expect(rpc).toHaveBeenLastCalledWith("chat_suggest_task", { message: "m1", title: "Fix it", spec: "Do this", project: null }, expect.anything());
+    rpc.mockClear();
+    expect(await act("suggest_decision", { id: "the first one", decision: "approved" })).toEqual({ output: "Use the id of an approval from approvals.", ok: false });
+    expect(await act("confirm_chat_action", { action: ID })).toEqual({ output: "There is no such tool.", ok: false });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("tidies what the model asked for before the database sees it", async () => {

@@ -1,28 +1,37 @@
 /**
- * What a model can look up while it writes a reply.
+ * What a model can use while it writes a reply.
  *
- * Every one only reads. The reads are SQL functions called with the owner's own
+ * Most only read. The reads are SQL functions called with the owner's own
  * sign-in, so the database decides what may be seen, including how little of a
  * client's project. The build log is the exception: the database says which
  * deployment may be read, and the log itself comes from Vercel.
+ *
+ * The suggest_ tools do nothing but leave a card under the reply. Confirming it
+ * is the owner's, on the page; no tool can.
  */
 
 import type { ModelTool, ModelToolCall } from "../adapters/models.ts";
+import type { ToolLevel } from "./types.ts";
 import { VercelAdapter } from "../adapters/impl/vercel.ts";
 import { keyLines, redact } from "../jobs/automations/deploy-triage.ts";
 
 export interface LookupContext {
   /** Calls a database function as the signed-in owner. Throws a LookupError in its own words. */
-  read: (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
+  rpc: (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
   /** A saved secret, by name. */
   secret: (name: string) => string | undefined;
+  /** The reply being written, which a suggestion's card belongs to. */
+  message: string;
+  level: ToolLevel;
   signal: AbortSignal;
 }
 
 /** Its message is written to be read, so the model is given it as it is. */
 export class LookupError extends Error {}
 
-interface ReadTool extends ModelTool {
+interface Tool extends ModelTool {
+  /** Only for models allowed to suggest actions. */
+  suggests?: true;
   label: (args: Record<string, unknown>) => string;
   run: (args: Record<string, unknown>, context: LookupContext) => Promise<unknown>;
 }
@@ -37,27 +46,34 @@ const about = (what: string, args: Record<string, unknown>) => {
   const project = text(args["project"]);
   return project ? `${what}: ${project.slice(0, 60)}` : what;
 };
+/** What the page lists it as; the card itself says the rest. */
+const CARD = "Details for a card";
+const uuid = (value: unknown, otherwise: string) => {
+  const id = text(value);
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) throw new LookupError(otherwise);
+  return id;
+};
 const PROJECT = { type: "string", description: "The project's name. Leave it out for every project." };
 const schema = (properties: Record<string, unknown>, required: string[] = []) =>
   ({ type: "object", properties, required, additionalProperties: false });
 
-const READ_TOOLS: ReadTool[] = [
+const TOOLS: Tool[] = [
   {
     name: "projects",
     description: "Every project with its status and the reason for it, whether each connection to GitHub, Vercel and Supabase is syncing, and how many approvals are waiting. Start here when no project is named.",
     parameters: schema({}),
     label: () => "Projects and connections",
-    run: (_, { read, signal }) => read("chat_read_projects", {}, signal),
+    run: (_, { rpc, signal }) => rpc("chat_read_projects", {}, signal),
   },
   {
     name: "project",
     description: "One project: status, links to its repos, sites and databases, recent activity, open database warnings, open tasks and recent agent sessions.",
     parameters: schema({ project: { type: "string", description: "The project's name." } }, ["project"]),
     label: (args) => about("Project", args),
-    run: (args, { read, signal }) => {
+    run: (args, { rpc, signal }) => {
       const project = text(args["project"]);
       if (!project) throw new LookupError("Name a project.");
-      return read("chat_read_project", { project }, signal);
+      return rpc("chat_read_project", { project }, signal);
     },
   },
   {
@@ -70,7 +86,7 @@ const READ_TOOLS: ReadTool[] = [
       days: { type: "integer", description: "How far back, 1 to 90. 7 if left out." },
     }),
     label: (args) => about("Recent activity", args),
-    run: (args, { read, signal }) => read("chat_read_activity", {
+    run: (args, { rpc, signal }) => rpc("chat_read_activity", {
       project: text(args["project"]),
       kind: KINDS.find((k) => k === args["kind"]) ?? null,
       failed_only: args["failed_only"] === true,
@@ -89,45 +105,81 @@ const READ_TOOLS: ReadTool[] = [
     description: "The 15 newest coding agent sessions: status, summary, pull requests and cost.",
     parameters: schema({ project: PROJECT }),
     label: (args) => about("Agent sessions", args),
-    run: (args, { read, signal }) => read("chat_read_runs", { project: text(args["project"]) }, signal),
+    run: (args, { rpc, signal }) => rpc("chat_read_runs", { project: text(args["project"]) }, signal),
   },
   {
     name: "approvals",
     description: "Approvals waiting for the owner, or with decided true, the latest ones already approved or rejected.",
     parameters: schema({ decided: { type: "boolean" } }),
     label: (args) => args["decided"] === true ? "Past approvals" : "Waiting approvals",
-    run: (args, { read, signal }) => read("chat_read_approvals", { decided: args["decided"] === true }, signal),
+    run: (args, { rpc, signal }) => rpc("chat_read_approvals", { decided: args["decided"] === true }, signal),
   },
   {
     name: "tasks",
     description: "Open tasks, or with closed true, the ones done or cancelled.",
     parameters: schema({ project: PROJECT, closed: { type: "boolean" } }),
     label: (args) => about(args["closed"] === true ? "Closed tasks" : "Open tasks", args),
-    run: (args, { read, signal }) =>
-      read("chat_read_tasks", { project: text(args["project"]), closed: args["closed"] === true }, signal),
+    run: (args, { rpc, signal }) =>
+      rpc("chat_read_tasks", { project: text(args["project"]), closed: args["closed"] === true }, signal),
   },
   {
     name: "automations",
     description: "The automations: whether each is on, how often it has run cleanly, and its latest runs.",
     parameters: schema({}),
     label: () => "Automations",
-    run: (_, { read, signal }) => read("chat_read_automations", {}, signal),
+    run: (_, { rpc, signal }) => rpc("chat_read_automations", {}, signal),
+  },
+  {
+    name: "suggest_task",
+    suggests: true,
+    description: "Put a card under your reply that makes a task for a coding agent from a spec you write. When the owner confirms it, the task's spec waits for approval on Home. One a reply.",
+    parameters: schema({
+      title: { type: "string", description: "Short, up to 200 characters." },
+      spec: { type: "string", description: "What to change, where, and how to check it is done. All of it is shown on the card." },
+      project: { type: "string", description: "The project's name. Leave it out to use the one this chat is about." },
+    }, ["title", "spec"]),
+    label: () => CARD,
+    run: ({ title, spec, project }, { rpc, message, signal }) =>
+      rpc("chat_suggest_task", { message, title: text(title), spec: text(spec), project: text(project) }, signal),
+  },
+  {
+    name: "suggest_decision",
+    suggests: true,
+    description: "Put a card under your reply that approves or rejects one waiting approval. Only when the owner has said which way to decide.",
+    parameters: schema({
+      id: { type: "string", description: "The approval's id from approvals." },
+      decision: { type: "string", enum: ["approved", "rejected"] },
+    }, ["id", "decision"]),
+    label: () => CARD,
+    run: ({ id, decision }, { rpc, message, signal }) =>
+      rpc("chat_suggest_decision", { message, approval: uuid(id, "Use the id of an approval from approvals."), decision: text(decision) }, signal),
+  },
+  {
+    name: "suggest_run",
+    suggests: true,
+    description: "Put a card under your reply that runs one automation once, now.",
+    parameters: schema({ automation: { type: "string", description: "Its name from automations." } }, ["automation"]),
+    label: () => CARD,
+    run: ({ automation }, { rpc, message, signal }) =>
+      rpc("chat_suggest_run", { message, automation: text(automation) }, signal),
   },
 ];
 
-/** The tools as a model is told about them. */
-export const LOOKUP_TOOLS: ModelTool[] = READ_TOOLS.map(({ name, description, parameters }) =>
-  ({ name, description, parameters }));
+const allowed = (level: ToolLevel) => TOOLS.filter((t) => level === "act" || (level === "read" && !t.suggests));
+
+/** The tools as a model at this level is told about them. */
+export const toolsFor = (level: ToolLevel): ModelTool[] =>
+  allowed(level).map(({ name, description, parameters }) => ({ name, description, parameters }));
 
 export function lookupLabel({ name, arguments: args }: ModelToolCall): string {
-  return READ_TOOLS.find((t) => t.name === name)?.label(args) ?? "Something unknown";
+  return TOOLS.find((t) => t.name === name)?.label(args) ?? "Something unknown";
 }
 
-/** Runs one lookup. A failure is an answer too: the model is told, and carries on. */
+/** Runs one tool. A failure is an answer too: the model is told, and carries on. */
 export async function lookUp(
   { name, arguments: args }: ModelToolCall, context: LookupContext,
 ): Promise<{ output: string; ok: boolean }> {
-  const tool = READ_TOOLS.find((t) => t.name === name);
+  const tool = allowed(context.level).find((t) => t.name === name);
   if (!tool) return { output: "There is no such tool.", ok: false };
   try {
     const signal = AbortSignal.any([context.signal, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)]);
@@ -141,11 +193,10 @@ export async function lookUp(
   }
 }
 
-async function buildLog(args: Record<string, unknown>, { read, secret, signal }: LookupContext): Promise<unknown> {
-  const id = text(args["id"]);
-  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) throw new LookupError("Use the id of a deployment from recent_activity.");
+async function buildLog(args: Record<string, unknown>, { rpc, secret, signal }: LookupContext): Promise<unknown> {
+  const id = uuid(args["id"], "Use the id of a deployment from recent_activity.");
   const { deployment, secret_name: secretName, ...which } =
-    await read("chat_read_deployment", { event: id }, signal) as Record<string, string>;
+    await rpc("chat_read_deployment", { event: id }, signal) as Record<string, string>;
   const token = secret(secretName!);
   if (!token) throw new LookupError("The Vercel connection for that project is not set up here.");
   const vercel = new VercelAdapter({ token });

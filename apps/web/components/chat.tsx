@@ -10,11 +10,12 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { ChatLine, ChatModelRow, ChatSpecRow, ConversationRow, Lookup, MessageRow, MessageStatus } from "@koliseum/core";
+import type { ChatCardRow, ChatLine, ChatModelRow, ChatSpecRow, ConversationRow, Lookup, MessageRow, MessageStatus } from "@koliseum/core";
 import { stopReply } from "@/app/actions.ts";
 import type { ChatData } from "@/lib/shapes.ts";
 import { createClient } from "@/lib/supabase/client.ts";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/env.ts";
+import { ChatCard } from "./chat-card.tsx";
 import { ChatList } from "./chat-list.tsx";
 import { ChatDetails, NewChatDetails, SpecAction } from "./chat-tools.tsx";
 import { chatHref, dollars, modelLabel } from "./chat-words.ts";
@@ -39,7 +40,7 @@ interface Pending {
 
 export function Chat({ data, projects, now }: { data: ChatData; projects: ShellProject[]; now: string }) {
   const router = useRouter();
-  const { conversations, filter, conversation, messages, specs, models, providers, spentUsd, capUsd } = data;
+  const { conversations, filter, conversation, messages, specs, cards, models, providers, spentUsd, capUsd } = data;
 
   const [model, setModel] = useState(data.selectedModel);
   const [draft, setDraft] = useState("");
@@ -220,6 +221,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
                   models={models}
                   source={conversation?.source ?? "koliseum"}
                   spec={specs.find((s) => s.message_id === m.id)}
+                  cards={cards.filter((c) => c.message_id === m.id)}
                   chatTitle={conversation?.title ?? ""}
                 />
               ))}
@@ -303,14 +305,17 @@ function Question({ text }: { text: string }) {
   );
 }
 
-function Reply({ message: m, models, source, spec, chatTitle }: {
+function Reply({ message: m, models, source, spec, cards, chatTitle }: {
   message: MessageRow;
   models: ChatModelRow[];
   source: ConversationRow["source"];
   spec: ChatSpecRow | undefined;
+  cards: ChatCardRow[];
   chatTitle: string;
 }) {
   const tokens = (m.input_tokens ?? 0) + (m.cached_input_tokens ?? 0) + (m.cache_write_tokens ?? 0) + (m.output_tokens ?? 0);
+  // A task card is already the way to send this reply on, unless it was put away.
+  const hasTask = cards.some((c) => c.kind === "task" && c.state === "suggested");
   return (
     <div>
       <Byline
@@ -324,7 +329,8 @@ function Reply({ message: m, models, source, spec, chatTitle }: {
       {m.error || ENDED[m.status] ? (
         <p className={`mt-2 mb-0 text-[12px] ${m.error ? "text-bad" : "text-warn"}`}>{m.error ?? ENDED[m.status]}</p>
       ) : null}
-      {m.content && m.status !== "streaming" ? <SpecAction message={m} spec={spec} chatTitle={chatTitle} /> : null}
+      {m.status === "streaming" ? null : cards.map((c) => <ChatCard key={c.id} card={c} />)}
+      {m.content && m.status !== "streaming" && !hasTask ? <SpecAction message={m} spec={spec} chatTitle={chatTitle} /> : null}
     </div>
   );
 }
