@@ -13,7 +13,7 @@ import { batches, chatSize, readExport, type ExportFile, type ImportSource } fro
 import { createClient } from "@/lib/supabase/client.ts";
 
 const NAME: Record<ImportSource, string> = { claude: "Claude", chatgpt: "ChatGPT" };
-const NOT_AN_EXPORT = "No conversations were found in that file. Pick the zip file Claude or ChatGPT gave you.";
+const NOT_AN_EXPORT = "No conversations were found in that file. If it is a list of download links, download the file named conversations from it and pick that.";
 
 type Stage =
   | { at: "pick"; error?: string }

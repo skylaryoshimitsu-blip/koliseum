@@ -176,13 +176,25 @@ export async function loadShell(): Promise<ShellData> {
   };
 }
 
+/** Supabase returns at most 1,000 rows a request, and imported chats can be longer. */
+async function loadMessages(supabase: Awaited<ReturnType<typeof createClient>>, id: string): Promise<MessageRow[]> {
+  const page = 1000;
+  const rows: MessageRow[] = [];
+  for (;;) {
+    const { data } = await supabase.from("messages").select("*").eq("conversation_id", id).order("seq")
+      .range(rows.length, rows.length + page - 1);
+    rows.push(...((data ?? []) as MessageRow[]));
+    if (!data || data.length < page) return rows;
+  }
+}
+
 /** The Chat screen, with one conversation open or none. */
 export async function loadChat(id: string | null, filter: ChatFilter): Promise<ChatData> {
   const supabase = await createClient();
   const [conversations, open, messages, specs, models, providers, spend, settings] = await Promise.all([
     supabase.rpc("search_chats", { query: filter.query, project: filter.project }),
     id ? supabase.from("conversations").select("*").eq("id", id).maybeSingle() : { data: null },
-    id ? supabase.from("messages").select("*").eq("conversation_id", id).order("seq") : { data: [] },
+    id ? loadMessages(supabase, id) : [],
     id
       ? supabase.from("chat_specs").select("message_id, decision").eq("conversation_id", id).order("created_at", { ascending: false })
       : { data: [] },
@@ -201,7 +213,7 @@ export async function loadChat(id: string | null, filter: ChatFilter): Promise<C
     conversations: (conversations.data ?? []) as ChatListRow[],
     filter,
     conversation,
-    messages: (messages.data ?? []) as MessageRow[],
+    messages,
     specs: (specs.data ?? []) as ChatSpecRow[],
     models: modelRows,
     providers: (providers.data ?? []) as ModelProviderRow[],
