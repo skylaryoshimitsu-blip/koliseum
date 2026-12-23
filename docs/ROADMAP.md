@@ -44,9 +44,8 @@ to the agent as a spec, and a one-time import of old Claude and ChatGPT chats.
 
 ## Phase 4.5: Koliseum tools in chat (after Phase 4's basic chat works)
 
-**Status: in progress.** Golden chose to start before the ChatGPT import, which waits
-for the export. Read tools, action tools with confirm cards, and files
-and screenshots are live. Step 4, starting an agent task, is built. Next: the exit test.
+**Status: live.** Read tools, action tools with confirm cards, files and screenshots,
+and starting an agent on an approved spec. The exit test passed on December 23, 2026.
 
 The chat model gets tools that act on Koliseum itself, through the model-provider adapter's tool calling.
 
