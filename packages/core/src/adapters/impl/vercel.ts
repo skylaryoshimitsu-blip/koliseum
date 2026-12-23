@@ -180,28 +180,43 @@ export class VercelAdapter implements DeployHostingAdapter {
       readyAt: d.ready ? new Date(d.ready).toISOString() : null,
     }));
 
-    return deployments.map((d) => {
-      const failed = d.state === "error";
-      const reason = errorsById.get(d.externalId);
-      return {
-        source: "vercel" as const,
-        type: `deployment.${d.state}`,
-        severity: failed ? ("critical" as const) : ("info" as const),
-        title: failed
-          ? `${resource.name} ${d.target} deploy failed: ${reason ?? "no reason given"}`
-          : `${resource.name} ${d.target} deploy ${d.state}`,
-        url: d.url,
-        externalId: `vercel:deployment:${d.externalId}:${d.state}`,
-        occurredAt: d.readyAt ?? d.createdAt,
-        payload: {
-          project: resource.name,
-          target: d.target,
-          state: d.state,
-          ...(reason ? { error: reason } : {}),
-        },
-      };
-    });
+    return deployments.map((d) =>
+      deploymentEvent(resource.name, { ...d, reason: errorsById.get(d.externalId) ?? null }),
+    );
   }
+}
+
+export interface DeploymentInfo {
+  externalId: string;
+  state: DeploymentState;
+  target: "production" | "preview";
+  url: string | null;
+  createdAt: string;
+  readyAt: string | null;
+  /** Why it failed, when known. */
+  reason: string | null;
+}
+
+/** Shared with the webhook receiver, so both store the same external id. */
+export function deploymentEvent(project: string, d: DeploymentInfo): Event {
+  const failed = d.state === "error";
+  return {
+    source: "vercel",
+    type: `deployment.${d.state}`,
+    severity: failed ? "critical" : "info",
+    title: failed
+      ? `${project} ${d.target} deploy failed: ${d.reason ?? "no reason given"}`
+      : `${project} ${d.target} deploy ${d.state}`,
+    url: d.url,
+    externalId: `vercel:deployment:${d.externalId}:${d.state}`,
+    occurredAt: d.readyAt ?? d.createdAt,
+    payload: {
+      project,
+      target: d.target,
+      state: d.state,
+      ...(d.reason ? { error: d.reason } : {}),
+    },
+  };
 }
 
 /** A short, human-readable reason. Truncated so one bad build cannot bloat a row. */

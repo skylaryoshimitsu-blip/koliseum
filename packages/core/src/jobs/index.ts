@@ -9,3 +9,8 @@ export type { CheckRunsInput } from "./check-runs.ts";
 
 export { computeHealth, decide as decideHealth } from "./compute-health.ts";
 export type { ComputeHealthInput, ComputeHealthResult } from "./compute-health.ts";
+
+export { refreshHealth } from "./refresh-health.ts";
+
+export { receiveWebhook } from "./receive-webhook.ts";
+export type { ReceiveWebhookInput, ReceiveWebhookResult } from "./receive-webhook.ts";

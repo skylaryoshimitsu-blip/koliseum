@@ -5,7 +5,7 @@
  * Runtime contract: standard web APIs only, nothing host-specific.
  *
  * Rules (Task 2, item 8):
- *   failing  — the latest deploy failed, or default-branch CI failed
+ *   failing  — the latest production deploy failed, or default-branch CI failed
  *   warning  — an open advisor warning, or a failing connection
  *   healthy  — otherwise
  *
@@ -63,6 +63,11 @@ export async function computeHealth(
   };
 }
 
+/** A deploy still running says nothing yet; the last finished one stands. */
+const IN_PROGRESS = new Set([
+  "deployment.queued", "deployment.initializing", "deployment.building",
+]);
+
 /** Pure decision, exported so the rules can be tested without a store. */
 export function decide(
   resources: Resource[],
@@ -78,7 +83,9 @@ export function decide(
 
   const latestDeployByResource = new Map<string, Event>();
   for (const event of ordered) {
-    if (!event.type.startsWith("deployment.")) continue;
+    if (!event.type.startsWith("deployment.") || IN_PROGRESS.has(event.type)) continue;
+    // A preview says nothing about the live site, good or bad.
+    if (event.payload["target"] === "preview") continue;
     const key = String(event.payload["project"] ?? event.type);
     if (!latestDeployByResource.has(key)) latestDeployByResource.set(key, event);
   }
@@ -102,18 +109,25 @@ export function decide(
   // first event carrying a sha for a repo is that repo's current HEAD.
   const latestShaByRepo = new Map<string, string>();
   for (const event of ordered) {
+    if (event.type !== "commit.head" && event.type !== "ci.result") continue;
     const repo = String(event.payload["repo"] ?? "");
     const sha = event.payload["sha"];
     if (repo.length > 0 && typeof sha === "string" && sha.length > 0 && !latestShaByRepo.has(repo)) {
       latestShaByRepo.set(repo, sha);
     }
   }
-  const ciFailure = ordered.find(
-    (e) =>
-      e.type === "ci.result" &&
-      e.severity === "critical" &&
-      e.payload["sha"] === latestShaByRepo.get(String(e.payload["repo"] ?? "")),
-  );
+  // Only the newest result of each check counts, so a re-run that passes clears
+  // the failure before it. The title without its result names the check.
+  const seenChecks = new Set<string>();
+  const ciFailure = ordered.find((e) => {
+    if (e.type !== "ci.result") return false;
+    if (e.payload["sha"] !== latestShaByRepo.get(String(e.payload["repo"] ?? ""))) return false;
+    const suffix = ` ${String(e.payload["conclusion"] ?? "")}`;
+    const check = e.title.endsWith(suffix) ? e.title.slice(0, -suffix.length) : e.title;
+    if (seenChecks.has(check)) return false;
+    seenChecks.add(check);
+    return e.severity === "critical";
+  });
   if (ciFailure) {
     return { health: "failing", reason: `CI failed: ${ciFailure.title}` };
   }

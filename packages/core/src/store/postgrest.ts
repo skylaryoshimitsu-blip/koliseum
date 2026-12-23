@@ -9,7 +9,7 @@
  */
 
 import type {
-  Connection, ConnectionStatus, Event, Health, Project, Resource, Store,
+  Connection, ConnectionStatus, Event, Health, Project, Provider, Resource, Store,
   SyncState, Timestamp,
 } from "../types.ts";
 import type { FetchLike } from "../adapters/impl/http.ts";
@@ -18,6 +18,13 @@ import {
   type ConnectionRow, type EventRow, type ProjectRow, type ResourceRow,
   type SyncStateRow,
 } from "./rows.ts";
+
+/** What computeHealth looks at, besides advisor warnings. */
+const HEALTH_EVENT_TYPES = [
+  "commit.head", "ci.result",
+  "deployment.ready", "deployment.error", "deployment.canceled",
+  "deployment.blocked", "deployment.deleted",
+];
 
 export interface PostgrestStoreOptions {
   /** Project URL, e.g. https://<ref>.supabase.co */
@@ -107,6 +114,13 @@ export class PostgrestStore implements Store {
       },
     );
     return out.map(toResource);
+  }
+
+  async findResource(provider: Provider, externalId: string): Promise<Resource | null> {
+    const { rows } = await this.#request<ResourceRow>(
+      `/resources?select=*&provider=eq.${provider}&external_id=eq.${encodeURIComponent(externalId)}&archived=is.false&limit=1`,
+    );
+    return rows[0] ? toResource(rows[0]) : null;
   }
 
   async archiveResources(resourceIds: string[]): Promise<number> {
@@ -204,7 +218,7 @@ export class PostgrestStore implements Store {
     return rows.map(toResource);
   }
 
-  async listRecentEventsForProject(projectId: string, limit: number): Promise<Event[]> {
+  async listHealthEventsForProject(projectId: string, limit: number): Promise<Event[]> {
     // Events link to a project through the resource they were recorded
     // against, not through events.project_id — that column is null on
     // everything stored before a resource was grouped, and nothing backfills
@@ -218,7 +232,8 @@ export class PostgrestStore implements Store {
     if (ids.length === 0) return [];
     const list = ids.map((id) => `"${id}"`).join(",");
     const { rows } = await this.#request<EventRow>(
-      `/events?select=*&resource_id=in.(${list})` +
+      `/events?select=*&resource_id=in.(${list})&or=(type.in.(${HEALTH_EVENT_TYPES.join(",")}),type.like.advisor.*)` +
+        "&or=(payload->>target.is.null,payload->>target.neq.preview)" +
         `&order=occurred_at.desc&limit=${limit}`,
     );
     return rows.map(toEvent);

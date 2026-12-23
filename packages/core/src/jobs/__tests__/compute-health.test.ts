@@ -127,6 +127,21 @@ describe("computeHealth — the rules in item 8", () => {
     const v = decide([resource()], [olderFailure, newerSuccess], [connection({ status: "ok" })]);
     expect(v.health).toBe("healthy");
   });
+
+  it("ignores a failed preview deploy", () => {
+    const failedPreview = { ...deployFailed, payload: { ...deployFailed.payload, target: "preview" } };
+    const v = decide([resource()], [deployOk, failedPreview], [connection({ status: "ok" })]);
+    expect(v.health).toBe("healthy");
+  });
+
+  it("does not let a good preview hide a failed production deploy", () => {
+    const failed = { ...deployFailed, payload: { ...deployFailed.payload, target: "production" } };
+    const goodPreview = {
+      ...deployOk, occurredAt: "2026-12-22T11:45:00Z", payload: { project: "web", target: "preview" },
+    };
+    const v = decide([resource()], [failed, goodPreview], [connection({ status: "ok" })]);
+    expect(v.health).toBe("failing");
+  });
 });
 
 describe("computeHealth — writing to the project", () => {

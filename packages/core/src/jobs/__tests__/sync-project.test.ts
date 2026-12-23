@@ -123,6 +123,11 @@ describe("syncProject — quiet resources", () => {
     expect(shouldDetail(quiet, undefined, 90, NOW)).toBe(true);
   });
 
+  it("details a Vercel project on every run, though Vercel reports no last activity", () => {
+    const vercel = resource({ provider: "vercel", lastActivityAt: null });
+    expect(shouldDetail(vercel, new Date(NOW.getTime() - 60_000).toISOString(), 90, NOW)).toBe(true);
+  });
+
   it("skips the quiet one and keeps the active one in a real run", async () => {
     const store = new FakeStore();
     store.syncStates.set("c1", {

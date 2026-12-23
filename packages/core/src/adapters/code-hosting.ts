@@ -36,6 +36,8 @@ export interface PullRequestSummary {
 }
 
 export interface CheckSummary {
+  /** Identifies this one result, so a re-run is a new result. */
+  id: string;
   name: string;
   conclusion: CheckConclusion;
   url: string | null;
