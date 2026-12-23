@@ -170,6 +170,26 @@ probation. Channel webhook addresses live in Vault as `discord_logs_webhook` and
 `discord_reports_webhook`, with the bot's `discord_bot_token` and
 `discord_approvals_channel_id`.
 
+### Chat
+
+`chat` writes the replies on the Chat screen. It is the only place the model
+providers' keys exist. The caller's sign-in goes straight to `begin_chat_turn`,
+where the database checks the owner, the second factor, the monthly cap
+(`chat_monthly_cap_usd` in `settings`) and the model.
+
+Providers and models are rows, not code. To add one:
+
+1. Add a row to `model_providers` with the `protocol` it speaks:
+   `openai-responses` (OpenAI, Grok), `openai-chat` (most other providers,
+   gateways and local servers) or `anthropic`.
+2. Add a row to `chat_models` for each model, with its prices.
+3. Save the provider's key as the function secret named in `secret_name`.
+
+Nothing is redeployed. A provider with a protocol of its own needs one more
+adapter in `packages/core/src/adapters/impl/models`, and its name added to the
+`protocol` check. Prices are typed in, so update the row when a provider changes
+them; the spending total is only as right as these.
+
 ## Working rules
 
 - **Never force-push.** Not `--force`, not `--force-with-lease`, in any spelling.

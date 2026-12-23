@@ -7,7 +7,7 @@
  */
 
 import type {
-  Approval, AutomationView, Connection, DatabaseWarning, Project, Resource, Run, StoredEvent, SyncState,
+  Approval, AutomationView, ChatModelRow, Connection, ConversationRow, DatabaseWarning, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState,
 } from "@koliseum/core";
 
 /** How many events the feed shows. */
@@ -15,6 +15,9 @@ export const FEED_SIZE = 50;
 
 /** How many recent agent runs Home shows. */
 export const RUNS_LIMIT = 25;
+
+/** How many conversations the Chat list shows, newest first. */
+export const CONVERSATIONS_LIMIT = 200;
 
 /**
  * How many recent events to load. The feed shows FEED_SIZE; the rest are what
@@ -59,4 +62,17 @@ export interface ProjectDetail {
   events: StoredEvent[];
   /** Every run, linked to this project at read time by repo. */
   runs: Run[];
+}
+
+export interface ChatData {
+  /** Newest first. */
+  conversations: ConversationRow[];
+  /** The open one, or null on a new chat. */
+  conversation: ConversationRow | null;
+  messages: MessageRow[];
+  models: ChatModelRow[];
+  providers: ModelProviderRow[];
+  selectedModel: string;
+  spentUsd: number;
+  capUsd: number;
 }

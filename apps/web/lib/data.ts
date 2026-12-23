@@ -11,11 +11,12 @@ import {
   type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type DatabaseWarningRow, type ProjectRow,
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
+  type ChatModelRow, type ConversationRow, type MessageRow, type ModelProviderRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import {
-  EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
-  type ApprovalView, type AutomationsData, type HomeData, type ProjectDetail,
+  CONVERSATIONS_LIMIT, EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
+  type ApprovalView, type AutomationsData, type ChatData, type HomeData, type ProjectDetail,
 } from "./shapes.ts";
 import type { Connection, Project, SyncState } from "@koliseum/core";
 
@@ -170,5 +171,36 @@ export async function loadShell(): Promise<ShellData> {
     projects: (projects.data ?? []).map((r) => toProject(r as ProjectRow)),
     connections: (connections.data ?? []).map((r) => toConnection(r as ConnectionRow)),
     syncStates: (syncStates.data ?? []).map((r) => toSyncState(r as SyncStateRow)),
+  };
+}
+
+/** The Chat screen, with one conversation open or none. */
+export async function loadChat(id: string | null): Promise<ChatData> {
+  const supabase = await createClient();
+  const [conversations, open, messages, models, providers, spend, settings] = await Promise.all([
+    supabase.from("conversations").select("*").order("updated_at", { ascending: false }).limit(CONVERSATIONS_LIMIT),
+    id ? supabase.from("conversations").select("*").eq("id", id).maybeSingle() : { data: null },
+    id ? supabase.from("messages").select("*").eq("conversation_id", id).order("seq") : { data: [] },
+    supabase.from("chat_models").select("*").order("sort"),
+    supabase.from("model_providers").select("*").order("created_at").order("id"),
+    supabase.from("chat_spend").select("month_usd").maybeSingle(),
+    supabase.from("settings").select("key,value").in("key", ["chat_monthly_cap_usd", "chat_default_model"]),
+  ]);
+  const values = Object.fromEntries(
+    ((settings.data ?? []) as { key: string; value: unknown }[]).map((s) => [s.key, s.value]),
+  );
+  const conversation = open.data as ConversationRow | null;
+  const modelRows = (models.data ?? []) as ChatModelRow[];
+  const usable = (modelId: unknown) => modelRows.find((m) => m.enabled && m.id === modelId)?.id;
+  return {
+    conversations: (conversations.data ?? []) as ConversationRow[],
+    conversation,
+    messages: (messages.data ?? []) as MessageRow[],
+    models: modelRows,
+    providers: (providers.data ?? []) as ModelProviderRow[],
+    selectedModel: usable(conversation?.model_id) ?? usable(values["chat_default_model"]) ??
+      modelRows.find((m) => m.enabled)?.id ?? "",
+    spentUsd: Number((spend.data as { month_usd: number } | null)?.month_usd ?? 0),
+    capUsd: Number(values["chat_monthly_cap_usd"] ?? 0),
   };
 }

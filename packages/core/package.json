@@ -18,6 +18,8 @@
     "vitest": "^3"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.23.0",
+    "openai": "7.80.0",
     "pdf-lib": "1.17.1"
   }
 }
