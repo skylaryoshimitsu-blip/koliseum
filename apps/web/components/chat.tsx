@@ -10,7 +10,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { ChatLine, ChatModelRow, ChatSpecRow, MessageRow, MessageStatus } from "@koliseum/core";
+import type { ChatLine, ChatModelRow, ChatSpecRow, ConversationRow, MessageRow, MessageStatus } from "@koliseum/core";
 import { stopReply } from "@/app/actions.ts";
 import type { ChatData } from "@/lib/shapes.ts";
 import { createClient } from "@/lib/supabase/client.ts";
@@ -214,6 +214,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
                   key={m.id}
                   message={m}
                   models={models}
+                  source={conversation?.source ?? "koliseum"}
                   spec={specs.find((s) => s.message_id === m.id)}
                   chatTitle={conversation?.title ?? ""}
                 />
@@ -297,9 +298,10 @@ function Question({ text }: { text: string }) {
   );
 }
 
-function Reply({ message: m, models, spec, chatTitle }: {
+function Reply({ message: m, models, source, spec, chatTitle }: {
   message: MessageRow;
   models: ChatModelRow[];
+  source: ConversationRow["source"];
   spec: ChatSpecRow | undefined;
   chatTitle: string;
 }) {
@@ -307,7 +309,7 @@ function Reply({ message: m, models, spec, chatTitle }: {
   return (
     <div>
       <Byline
-        label={modelLabel(models, m.model)}
+        label={modelLabel(models, m.model, source)}
         detail={tokens > 0
           ? `${tokens.toLocaleString("en-US")} tokens · ${m.cost_estimated ? "about " : ""}${dollars(m.cost_usd ?? 0)}`
           : undefined}

@@ -196,6 +196,11 @@ the screen shows is what the model gets. `private.project_context` builds it.
 For a client's project it holds status, activity titles and links, nothing else.
 "Send to agent as spec" makes a task and a spec approval; nothing starts from it.
 
+Old chats come in through `/chat/import`. The export is opened in the browser and
+only its text goes to `import_chats`; `read-export.ts` knows both formats. A chat
+is kept once, by the provider's own id. Search has no index: it took about half a
+second over 48,000 messages, and an index would be larger than the text itself.
+
 ## Working rules
 
 - **Never force-push.** Not `--force`, not `--force-with-lease`, in any spelling.

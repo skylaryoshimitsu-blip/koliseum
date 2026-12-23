@@ -1,6 +1,7 @@
 /** Rows and messages of Chat, shared by the function that writes and the page that reads. */
 
 import type { ModelMessage, ModelProtocol } from "../adapters/models.ts";
+import type { ImportSource } from "./read-export.ts";
 import type { Decision, Timestamp } from "../types.ts";
 
 export interface ModelProviderRow {
@@ -34,6 +35,8 @@ export type MessageStatus = "streaming" | "complete" | "cut_off" | "stopped" | "
 export interface ConversationRow {
   id: string;
   title: string;
+  /** Where it was written: here, or in an imported export. */
+  source: "koliseum" | ImportSource;
   model_id: string | null;
   project_id: string | null;
   tags: string[];
