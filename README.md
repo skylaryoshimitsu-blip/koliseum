@@ -190,6 +190,12 @@ adapter in `packages/core/src/adapters/impl/models`, and its name added to the
 `protocol` check. Prices are typed in, so update the row when a provider changes
 them; the spending total is only as right as these.
 
+A chat can be filed under a project and given its context: a copy of what the
+dashboard knows, kept on the conversation and sent with every message, so what
+the screen shows is what the model gets. `private.project_context` builds it.
+For a client's project it holds status, activity titles and links, nothing else.
+"Send to agent as spec" makes a task and a spec approval; nothing starts from it.
+
 ## Working rules
 
 - **Never force-push.** Not `--force`, not `--force-with-lease`, in any spelling.

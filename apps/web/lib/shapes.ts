@@ -7,7 +7,7 @@
  */
 
 import type {
-  Approval, AutomationView, ChatModelRow, Connection, ConversationRow, DatabaseWarning, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState,
+  Approval, AutomationView, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState,
 } from "@koliseum/core";
 
 /** How many events the feed shows. */
@@ -16,9 +16,6 @@ export const FEED_SIZE = 50;
 /** How many recent agent runs Home shows. */
 export const RUNS_LIMIT = 25;
 
-/** How many conversations the Chat list shows, newest first. */
-export const CONVERSATIONS_LIMIT = 200;
-
 /**
  * How many recent events to load. The feed shows FEED_SIZE; the rest are what
  * the project cards count deploys and pull requests from. Phase 1 volume is
@@ -26,11 +23,12 @@ export const CONVERSATIONS_LIMIT = 200;
  */
 export const EVENT_WINDOW = 500;
 
-/** A pending gate, with the repo of the run that raised it for context. */
+/** A pending gate, with the repo of the run that raised it, or the project of its task. */
 export interface ApprovalView {
   approval: Approval;
   repo: string | null;
   branch: string | null;
+  project: string | null;
 }
 
 export interface HomeData {
@@ -65,11 +63,14 @@ export interface ProjectDetail {
 }
 
 export interface ChatData {
-  /** Newest first. */
-  conversations: ConversationRow[];
+  /** Newest first, narrowed to the filter. */
+  conversations: ChatListRow[];
+  filter: ChatFilter;
   /** The open one, or null on a new chat. */
   conversation: ConversationRow | null;
   messages: MessageRow[];
+  /** Newest first; a rejected one can be followed by another. */
+  specs: ChatSpecRow[];
   models: ChatModelRow[];
   providers: ModelProviderRow[];
   selectedModel: string;

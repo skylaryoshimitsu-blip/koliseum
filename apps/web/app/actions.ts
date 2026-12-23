@@ -31,7 +31,7 @@ export async function decideApproval(
 export async function setAutomationEnabled(
   automationId: string,
   on: boolean,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<ActionResult> {
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_automation_enabled", {
     automation_id: automationId,
@@ -45,7 +45,7 @@ export async function setAutomationEnabled(
 /** Starts the run; the page shows its result when the engine has finished it. */
 export async function runAutomation(
   automationId: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<ActionResult> {
   const supabase = await createClient();
   const { error } = await supabase.rpc("run_automation", { automation_id: automationId });
   if (error) return { ok: false, error: error.message };
@@ -54,8 +54,36 @@ export async function runAutomation(
 }
 
 /** Ends a reply early; what was written so far is kept. */
-export async function stopReply(messageId: string): Promise<{ ok: boolean; error?: string }> {
+export async function stopReply(messageId: string): Promise<ActionResult> {
   const supabase = await createClient();
   const { error } = await supabase.rpc("stop_chat_reply", { message: messageId });
   return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export interface ActionResult {
+  ok: boolean;
+  error?: string;
+}
+
+/** Files a chat under a project, or none, with its tags. */
+export async function organiseChat(chat: string, project: string | null, tags: string[]): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("organise_chat", { conversation: chat, project, tags });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+/** Adds the project's context to a chat, takes a fresh copy, or removes it. */
+export async function setChatContext(chat: string, include: boolean): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_chat_context", { conversation: chat, include });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+/** Makes a task from a reply and raises its spec gate on Home. */
+export async function sendAsSpec(messageId: string, title: string, spec: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("send_chat_as_spec", { message: messageId, title, spec });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/");
+  return { ok: true };
 }

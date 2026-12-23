@@ -8,16 +8,18 @@
  * a local copy; the saved rows replace it as soon as they are complete.
  */
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { ChatLine, ChatModelRow, MessageRow, MessageStatus } from "@koliseum/core";
+import type { ChatLine, ChatModelRow, ChatSpecRow, MessageRow, MessageStatus } from "@koliseum/core";
 import { stopReply } from "@/app/actions.ts";
 import type { ChatData } from "@/lib/shapes.ts";
 import { createClient } from "@/lib/supabase/client.ts";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/env.ts";
-import { sinceWords } from "./bits.tsx";
+import { ChatList } from "./chat-list.tsx";
+import { ChatDetails, NewChatDetails, SpecAction } from "./chat-tools.tsx";
+import { chatHref, dollars, modelLabel } from "./chat-words.ts";
 import { Markdown } from "./markdown.tsx";
+import type { ShellProject } from "./shell.tsx";
 
 const RECHECK_MS = 2_000;
 
@@ -33,15 +35,19 @@ interface Pending {
   messageId: string | null;
 }
 
-export function Chat({ data, now }: { data: ChatData; now: string }) {
+export function Chat({ data, projects, now }: { data: ChatData; projects: ShellProject[]; now: string }) {
   const router = useRouter();
-  const { conversations, conversation, messages, models, providers, spentUsd, capUsd } = data;
+  const { conversations, filter, conversation, messages, specs, models, providers, spentUsd, capUsd } = data;
 
   const [model, setModel] = useState(data.selectedModel);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
+  // A new chat starts in the project the list is showing, until another is picked.
+  const [picked, setPicked] = useState<{ project: string | null } | null>(null);
+  const [withContext, setWithContext] = useState(false);
+  const newProject = picked ? picked.project : filter.project;
   const end = useRef<HTMLDivElement>(null);
 
   const saved = pending?.messageId != null &&
@@ -81,7 +87,10 @@ export function Chat({ data, now }: { data: ChatData; now: string }) {
           authorization: `Bearer ${session?.access_token ?? ""}`,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ conversation: conversationId, model, content }),
+        body: JSON.stringify({
+          conversation: conversationId, model, content,
+          project: newProject, context: withContext && newProject !== null,
+        }),
       });
       if (!response.ok || !response.body) {
         const body = await response.json().catch(() => null) as { error?: string } | null;
@@ -107,7 +116,10 @@ export function Chat({ data, now }: { data: ChatData; now: string }) {
       setPending(null);
     }
     if (conversation) router.refresh();
-    else router.push(`/chat/${conversationId}`);
+    else {
+      const project = newProject === filter.project ? filter.project : null;
+      router.push(chatHref(`/chat/${conversationId}`, { query: "", project }));
+    }
   }
 
   function submit() {
@@ -129,33 +141,15 @@ export function Chat({ data, now }: { data: ChatData; now: string }) {
         aria-label="Conversations"
         className={`${listOpen ? "flex" : "hidden"} w-full flex-none flex-col gap-3 border-r border-line bg-panel px-3 py-5 lg:flex lg:w-[260px]`}
       >
-        <Link
-          href="/chat"
-          onClick={() => setListOpen(false)}
-          className="rounded-[8px] bg-accent px-3 py-2 text-center text-[13px] font-semibold text-ground! hover:bg-accent-bright"
-        >
-          New chat
-        </Link>
-        <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-          {conversations.length === 0
-            ? <p className="m-0 px-2 text-[13px] text-muted">No chats yet.</p>
-            : conversations.map((c) => (
-              <Link
-                key={c.id}
-                href={`/chat/${c.id}`}
-                onClick={() => setListOpen(false)}
-                aria-current={c.id === conversation?.id ? "page" : undefined}
-                className={`flex flex-col gap-0.5 rounded-[8px] px-2.5 py-2 text-[13px] ${
-                  c.id === conversation?.id ? "bg-card-raised" : "hover:bg-card"
-                }`}
-              >
-                <span className="truncate text-ink">{c.title}</span>
-                <span className="truncate text-[11px] text-faint">
-                  {modelLabel(models, c.model_id)} · {sinceWords(c.updated_at, new Date(now))}
-                </span>
-              </Link>
-            ))}
-        </div>
+        <ChatList
+          rows={conversations}
+          filter={filter}
+          projects={projects}
+          models={models}
+          openId={conversation?.id ?? null}
+          now={now}
+          onOpen={() => setListOpen(false)}
+        />
       </aside>
 
       <section
@@ -196,6 +190,15 @@ export function Chat({ data, now }: { data: ChatData; now: string }) {
             </select>
           </label>
         </header>
+        {conversation ? <ChatDetails chat={conversation} projects={projects} /> : (
+          <NewChatDetails
+            projects={projects}
+            project={newProject}
+            withContext={withContext}
+            onProject={(project) => setPicked({ project })}
+            onContext={setWithContext}
+          />
+        )}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6">
           <div className="mx-auto flex max-w-[760px] flex-col gap-6">
@@ -206,7 +209,15 @@ export function Chat({ data, now }: { data: ChatData; now: string }) {
             ) : null}
             {shown.map((m) => m.role === "user"
               ? <Question key={m.id} text={m.content} />
-              : <Reply key={m.id} message={m} models={models} />)}
+              : (
+                <Reply
+                  key={m.id}
+                  message={m}
+                  models={models}
+                  spec={specs.find((s) => s.message_id === m.id)}
+                  chatTitle={conversation?.title ?? ""}
+                />
+              ))}
             {live?.question ? <Question text={live.question} /> : null}
             {live ? (
               <div aria-busy="true">
@@ -286,7 +297,12 @@ function Question({ text }: { text: string }) {
   );
 }
 
-function Reply({ message: m, models }: { message: MessageRow; models: ChatModelRow[] }) {
+function Reply({ message: m, models, spec, chatTitle }: {
+  message: MessageRow;
+  models: ChatModelRow[];
+  spec: ChatSpecRow | undefined;
+  chatTitle: string;
+}) {
   const tokens = (m.input_tokens ?? 0) + (m.cached_input_tokens ?? 0) + (m.cache_write_tokens ?? 0) + (m.output_tokens ?? 0);
   return (
     <div>
@@ -300,6 +316,7 @@ function Reply({ message: m, models }: { message: MessageRow; models: ChatModelR
       {m.error || ENDED[m.status] ? (
         <p className={`mt-2 mb-0 text-[12px] ${m.error ? "text-bad" : "text-warn"}`}>{m.error ?? ENDED[m.status]}</p>
       ) : null}
+      {m.content && m.status !== "streaming" ? <SpecAction message={m} spec={spec} chatTitle={chatTitle} /> : null}
     </div>
   );
 }
@@ -315,15 +332,6 @@ function Byline({ label, detail }: { label: string; detail?: string }) {
 
 function Thinking() {
   return <p role="status" className="m-0 animate-pulse text-[13px] text-muted">Thinking…</p>;
-}
-
-function modelLabel(models: ChatModelRow[], id: string | null): string {
-  return models.find((m) => m.id === id)?.label ?? id ?? "Unknown model";
-}
-
-/** Most replies cost a fraction of a cent, so small amounts keep more digits. */
-function dollars(usd: number): string {
-  return `$${usd.toFixed(usd > 0 && usd < 0.1 ? 4 : 2)}`;
 }
 
 async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<ChatLine> {

@@ -1,7 +1,7 @@
 /** Rows and messages of Chat, shared by the function that writes and the page that reads. */
 
 import type { ModelMessage, ModelProtocol } from "../adapters/models.ts";
-import type { Timestamp } from "../types.ts";
+import type { Decision, Timestamp } from "../types.ts";
 
 export interface ModelProviderRow {
   id: string;
@@ -35,7 +35,30 @@ export interface ConversationRow {
   id: string;
   title: string;
   model_id: string | null;
+  project_id: string | null;
+  tags: string[];
+  /** What the model is told about the project, as it was when added. */
+  context: string | null;
+  context_at: Timestamp | null;
   updated_at: Timestamp;
+}
+
+/** A row of search_chats: the chat list. */
+export interface ChatListRow extends Omit<ConversationRow, "context" | "context_at"> {
+  /** Where the first word searched for turns up in a message. */
+  snippet: string | null;
+}
+
+/** What the chat list is narrowed to. */
+export interface ChatFilter {
+  query: string;
+  project: string | null;
+}
+
+/** A reply that was sent to the agent as a spec, and the gate's decision. */
+export interface ChatSpecRow {
+  message_id: string;
+  decision: Decision;
 }
 
 export interface MessageRow {
@@ -62,6 +85,7 @@ export interface ChatTurn {
   message_id: string;
   model: ChatModelRow;
   provider: ModelProviderRow;
+  context: string | null;
   history: ModelMessage[];
 }
 
