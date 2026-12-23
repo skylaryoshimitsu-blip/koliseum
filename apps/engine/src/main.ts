@@ -55,7 +55,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   // 2b. Run now on the dashboard asks for one automation, without a sync.
-  const notifier = new DiscordNotifier({ webhookUrl: (channel) => store.discordWebhookUrl(channel) });
+  const notifier = new DiscordNotifier({ webhookUrl: (channel) => store.discordWebhookUrl(channel), bot: () => store.discordBot() });
   const body = (await req.json().catch(() => null)) as { automation_run?: unknown } | null;
   if (typeof body?.automation_run === "string") {
     const line = await runRequested({ store, notifier, now: new Date(), secret: (name) => Deno.env.get(name) }, body.automation_run);

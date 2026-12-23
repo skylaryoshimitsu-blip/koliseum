@@ -349,7 +349,7 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
         <span className="ml-auto text-[11px] text-faint">{sinceWords(approval.createdAt, at)}</span>
       </div>
       {approval.detail ? (
-        <p className="mt-1 mb-0 text-[12px] text-muted">{approval.detail}</p>
+        <p className="mt-1 mb-0 whitespace-pre-line break-words text-[12px] text-muted">{approval.detail}</p>
       ) : null}
       {repo ? (
         <p className="mt-1 mb-0 text-[11px] text-faint">

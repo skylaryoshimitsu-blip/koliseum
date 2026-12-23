@@ -41,6 +41,15 @@ export interface Deployment {
   readyAt: Timestamp | null;
 }
 
+/** What one deployment was built from, and why it failed. */
+export interface DeploymentDetails {
+  errorMessage: string | null;
+  branch: string | null;
+  commitMessage: string | null;
+  /** Its page in the provider's dashboard. */
+  inspectorUrl: string | null;
+}
+
 export interface DeployHostingAdapter {
   readonly id: string;
   verify(signal?: AbortSignal): Promise<boolean>;
@@ -49,6 +58,9 @@ export interface DeployHostingAdapter {
     projectExternalId: string,
     options?: { target?: DeployTarget; limit?: number; signal?: AbortSignal },
   ): Promise<Deployment[]>;
+  getDeployment(externalId: string, signal?: AbortSignal): Promise<DeploymentDetails>;
+  /** The end of a build's log, oldest line first. May contain code or secrets. */
+  getBuildLog(externalId: string, signal?: AbortSignal): Promise<string[]>;
   /**
    * Environment variable NAMES present on a target.
    * Never returns values — Koliseum checks presence, not contents.

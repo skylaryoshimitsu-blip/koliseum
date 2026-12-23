@@ -18,6 +18,12 @@ export interface NotificationFile {
   bytes: Uint8Array;
 }
 
+/** A button whose tap reaches the discord-interactions function. */
+export interface NotificationButton {
+  label: string;
+  id: string;
+}
+
 export interface Notification {
   target: NotificationTarget;
   severity: Severity;
@@ -25,6 +31,7 @@ export interface Notification {
   body: string;
   url: string | null;
   file?: NotificationFile;
+  button?: NotificationButton;
 }
 
 export interface HealthChangeNotification extends Notification {

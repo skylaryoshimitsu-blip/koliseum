@@ -16,6 +16,9 @@
  * both routes agree and the agent learns it through gate_status. Tapping a gate
  * that is already decided never changes it, only brings its message up to date.
  *
+ * The Start fix button on a failed-deploy post asks for that approval: it raises
+ * a spec gate for the task and swaps the button for Approve and Reject.
+ *
  * verify_jwt is off: Discord calls this directly and the Ed25519 signature is
  * the authentication. The app's public key is public (Discord publishes it), so
  * it is held in public.settings as discord_public_key; an env var
@@ -32,6 +35,8 @@ const RESP_PONG = 1;
 const RESP_MESSAGE = 4;
 const RESP_DEFERRED_UPDATE = 6;
 const FLAG_EPHEMERAL = 64;
+
+const ASK_FIX = "🚦 Approve this fix? Approving clears an agent to work on it. Nothing starts by itself.";
 
 const DISCORD_API = "https://discord.com/api/v10";
 
@@ -143,13 +148,31 @@ async function discordCall(
   if (!r.ok) throw new Error(`Discord ${method} failed: ${r.status} ${await r.text()}`);
 }
 
+/** Raise the spec gate for a task, or find the one it already has. */
+async function startFix(
+  url: string,
+  serviceKey: string,
+  taskId: string,
+): Promise<{ id: string; decision: string; decided_from: string | null } | null> {
+  const r = await fetch(`${url}/rest/v1/rpc/start_fix`, {
+    method: "POST",
+    headers: restHeaders(serviceKey),
+    body: JSON.stringify({ task: taskId }),
+  });
+  if (!r.ok) throw new Error(`start_fix failed: ${r.status}`);
+  const rows = (await r.json()) as Array<
+    { id: string; decision: string; decided_from: string | null }
+  >;
+  return rows[0] ?? null;
+}
+
 /** Do the work of a tap, after Discord has had its acknowledgement. */
 async function settleTap(
   url: string,
   serviceKey: string,
   interaction: Record<string, any>,
-  approvalId: string,
-  decision: "approved" | "rejected",
+  id: string,
+  action: "approved" | "rejected" | "start",
 ): Promise<void> {
   const tell = (content: string) =>
     discordCall(interaction, "POST", "", { flags: FLAG_EPHEMERAL, content });
@@ -163,13 +186,30 @@ async function settleTap(
       return await tell("Only the owner can decide this gate.");
     }
 
+    const original = String(interaction.message?.content ?? "");
     let outcome: { decision: string; decided_from: string | null } | null;
-    if (await recordDecision(url, serviceKey, approvalId, decision)) {
-      outcome = { decision, decided_from: "discord" };
-      console.log(`discord-interactions: ${decision} approval ${approvalId} by ${tapperId}`);
+    if (action === "start") {
+      const gate = await startFix(url, serviceKey, id);
+      if (gate?.decision === "pending") {
+        console.log(`discord-interactions: fix asked for task ${id}, approval ${gate.id}`);
+        return await discordCall(interaction, "PATCH", "/messages/@original", {
+          content: `${original}\n\n${ASK_FIX}`,
+          components: [{
+            type: 1,
+            components: [
+              { type: 2, style: 3, label: "Approve", custom_id: `gate:${gate.id}:approve` },
+              { type: 2, style: 4, label: "Reject", custom_id: `gate:${gate.id}:reject` },
+            ],
+          }],
+        });
+      }
+      outcome = gate;
+    } else if (await recordDecision(url, serviceKey, id, action)) {
+      outcome = { decision: action, decided_from: "discord" };
+      console.log(`discord-interactions: ${action} approval ${id} by ${tapperId}`);
     } else {
       // Already decided, missing, or not saved: show what the row really says.
-      outcome = await readApproval(url, serviceKey, approvalId);
+      outcome = await readApproval(url, serviceKey, id);
     }
     if (!outcome) {
       return await tell("This gate no longer exists.");
@@ -180,14 +220,13 @@ async function settleTap(
 
     const mark = outcome.decision === "approved" ? "✅ Approved" : "❌ Rejected";
     const from = outcome.decided_from === "web" ? "the dashboard" : "Discord";
-    const original = String(interaction.message?.content ?? "");
     // Show the outcome and drop the buttons so it can't be tapped twice.
     await discordCall(interaction, "PATCH", "/messages/@original", {
       content: `${original}\n\n${mark} from ${from}`,
       components: [],
     });
   } catch (e) {
-    console.error(`discord-interactions: tap on approval ${approvalId} failed: ${e}`);
+    console.error(`discord-interactions: tap ${action} on ${id} failed: ${e}`);
     await tell("Something went wrong. Tap again to see where this gate stands.").catch(() => {});
   }
 }
@@ -253,6 +292,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // custom_id is "gate:<approval_id>:<approve|reject>".
     const customId = String(interaction.data?.custom_id ?? "");
     const parts = customId.split(":");
+    // "fix:<task_id>" is the Start fix button.
+    if (parts[0] === "fix" && parts[1]) {
+      EdgeRuntime.waitUntil(settleTap(url, serviceKey, interaction, parts[1], "start"));
+      return json(200, { type: RESP_DEFERRED_UPDATE });
+    }
     if (parts[0] !== "gate" || parts.length < 3) {
       return ephemeral("Unknown action.");
     }

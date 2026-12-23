@@ -5,9 +5,10 @@
  * GitHub, Vercel or another Supabase project.
  */
 
-import type { NotificationFile } from "../../adapters/notifications.ts";
+import type { NotificationButton, NotificationFile } from "../../adapters/notifications.ts";
 import type { Automation, Store, TriggerEvent } from "../../types.ts";
 import { databaseCheck } from "./database-check.ts";
+import { deployTriage } from "./deploy-triage.ts";
 import { morningBrief } from "./morning-brief.ts";
 import { workReport } from "./work-report.ts";
 
@@ -29,6 +30,8 @@ export interface ActionResult {
   /** Heads the post, in place of the automation's name. */
   title?: string;
   file?: NotificationFile;
+  /** Posts as the bot, in #approvals. */
+  button?: NotificationButton;
 }
 
 export interface AutomationAction {
@@ -59,6 +62,11 @@ export const AUTOMATION_ACTIONS: Record<string, AutomationAction> = {
     description: "New and cleared security and performance warnings",
     channel: "logs",
     run: databaseCheck,
+  },
+  "deploy.triage": {
+    description: "Why a deploy failed, with a Start fix button",
+    channel: "logs",
+    run: deployTriage,
   },
 };
 

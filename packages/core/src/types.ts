@@ -174,6 +174,15 @@ export interface DatabaseWarning {
   checkedAt: Timestamp | null;
 }
 
+/** A piece of work to record in `public.tasks`. */
+export interface NewTask {
+  /** What it came from. The same source never makes a second task. */
+  sourceKey: string;
+  projectId: string | null;
+  title: string;
+  spec: string;
+}
+
 /** The kind of gate an approval represents. */
 export type GateType = "spec" | "prod_merge" | "prod_sql";
 /** Where an approval was decided. */
@@ -258,6 +267,8 @@ export interface Store {
   replaceDatabaseWarnings(
     resourceId: string, warnings: DatabaseWarning[], checkedAt: Timestamp,
   ): Promise<void>;
+  /** Record a task, or bring the one from the same source up to date. Returns its id. */
+  saveTask(task: NewTask): Promise<string>;
   finishRun(
     id: string,
     result: { status: "succeeded" | "failed"; summary: string; output: string | null },
