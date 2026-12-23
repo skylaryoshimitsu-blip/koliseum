@@ -5,7 +5,9 @@
  * GitHub, Vercel or another Supabase project.
  */
 
+import type { NotificationFile } from "../../adapters/notifications.ts";
 import type { Automation, Store, TriggerEvent } from "../../types.ts";
+import { workReport } from "./work-report.ts";
 
 export interface ActionContext {
   automation: Automation;
@@ -13,6 +15,8 @@ export interface ActionContext {
   event: TriggerEvent | null;
   store: Store;
   now: Date;
+  /** Reads a provider token by its secret name. Never put one in a result. */
+  secret: (name: string) => string | undefined;
 }
 
 export interface ActionResult {
@@ -20,6 +24,9 @@ export interface ActionResult {
   summary: string;
   /** The full text to post. Defaults to the summary. */
   output?: string;
+  /** Heads the post, in place of the automation's name. */
+  title?: string;
+  file?: NotificationFile;
 }
 
 export interface AutomationAction {
@@ -35,6 +42,11 @@ export const AUTOMATION_ACTIONS: Record<string, AutomationAction> = {
     description: "Connections syncing and projects failing",
     channel: "logs",
     run: engineCheck,
+  },
+  "work.report": {
+    description: "What a session did, its PRs and time, with a PDF",
+    channel: "reports",
+    run: workReport,
   },
 };
 

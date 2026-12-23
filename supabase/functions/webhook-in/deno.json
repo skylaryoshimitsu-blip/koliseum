@@ -1,5 +1,5 @@
 {
-  "imports": {},
+  "imports": { "pdf-lib": "npm:pdf-lib@1.17.1" },
   "compilerOptions": {
     "lib": ["deno.window", "deno.unstable"],
     "strict": true

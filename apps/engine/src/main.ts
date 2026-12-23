@@ -58,7 +58,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const notifier = new DiscordNotifier({ webhookUrl: (channel) => store.discordWebhookUrl(channel) });
   const body = (await req.json().catch(() => null)) as { automation_run?: unknown } | null;
   if (typeof body?.automation_run === "string") {
-    const line = await runRequested({ store, notifier, now: new Date() }, body.automation_run);
+    const line = await runRequested({ store, notifier, now: new Date(), secret: (name) => Deno.env.get(name) }, body.automation_run);
     console.log(`engine-tick: automation ${line}`);
     return json(200, { ok: true, automation: line });
   }
@@ -117,7 +117,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // 6. Run the automations that are due, on what the sync just stored.
   let automations: string[];
   try {
-    automations = await runAutomations({ store, notifier, now: new Date() });
+    automations = await runAutomations({ store, notifier, now: new Date(), secret: (name) => Deno.env.get(name) });
   } catch (error) {
     automations = [`could not run: ${messageOf(error)}`];
   }

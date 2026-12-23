@@ -8,8 +8,9 @@
 
 import type { NotificationsAdapter } from "../../adapters/notifications.ts";
 import type { Automation, Run, Store, TriggerEvent } from "../../types.ts";
-import { AUTOMATION_ACTIONS, type ActionResult, type AutomationAction } from "./actions.ts";
+import { AUTOMATION_ACTIONS, type ActionContext, type ActionResult, type AutomationAction } from "./actions.ts";
 import { lastOccurrence } from "./cron.ts";
+import { finishedSessions, SESSION_FINISHED } from "./work-report.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 /** The newest events looked at for one automation in one pass. */
@@ -19,6 +20,7 @@ export interface RunAutomationsInput {
   store: Store;
   notifier: Pick<NotificationsAdapter, "send">;
   now: Date;
+  secret?: ActionContext["secret"];
   actions?: Record<string, AutomationAction>;
 }
 
@@ -66,7 +68,9 @@ async function due(
   }
   if (trigger.kind === "event") {
     const since = new Date(Math.max(Date.parse(enabledAt), now.getTime() - DAY_MS)).toISOString();
-    const events = await store.listEventsSince(trigger.type, since, EVENTS_PER_PASS);
+    const events = trigger.type === SESSION_FINISHED
+      ? await finishedSessions(store, since, now)
+      : await store.listEventsSince(trigger.type, since, EVENTS_PER_PASS);
     return events
       .filter((e) => Object.entries(trigger.filters).every(([k, v]) => e.payload[k] === v))
       .reverse()
@@ -76,7 +80,7 @@ async function due(
 }
 
 async function execute(
-  { store, notifier, now, actions = AUTOMATION_ACTIONS }: RunAutomationsInput,
+  { store, notifier, now, secret = () => undefined, actions = AUTOMATION_ACTIONS }: RunAutomationsInput,
   automation: Automation,
   run: Run,
   event: TriggerEvent | null,
@@ -88,7 +92,7 @@ async function execute(
     if (!action) throw new Error(`no job named ${automation.action}`);
     // Never skip a gate: until an approval step exists, a gated one won't run.
     if (automation.gate !== "none") throw new Error(`its ${automation.gate} gate is not built yet`);
-    result = await action.run({ automation, event, store, now });
+    result = await action.run({ automation, event, store, now, secret });
   } catch (error) {
     status = "failed";
     result = { summary: `Failed: ${messageOf(error)}` };
@@ -99,9 +103,10 @@ async function execute(
     const sent = await notifier.send({
       target: { channel: status === "failed" ? "logs" : action?.channel ?? "logs" },
       severity: status === "failed" ? "critical" : "info",
-      title: `${probation ? "PROBATION · " : ""}${automation.name}`,
+      title: `${probation ? "PROBATION · " : ""}${result.title ?? automation.name}`,
       body: result.output ?? result.summary,
       url: null,
+      ...(result.file ? { file: result.file } : {}),
     });
     if (!sent.delivered) {
       status = "failed";

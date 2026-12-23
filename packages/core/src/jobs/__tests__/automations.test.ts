@@ -153,7 +153,7 @@ describe("engine.check", () => {
   it("names the connections that are down", async () => {
     const store = new FakeStore();
     store.connections = [connection({ status: "ok" }), connection({ id: "c2", label: "Vercel", status: "failing" })];
-    const { summary } = await AUTOMATION_ACTIONS["engine.check"]!.run({ automation: automation(), event: null, store, now: NOW });
+    const { summary } = await AUTOMATION_ACTIONS["engine.check"]!.run({ automation: automation(), event: null, store, now: NOW, secret: () => undefined });
     expect(summary).toBe("1 of 2 connections syncing, not syncing: Vercel · 0 of 0 projects failing");
   });
 });
@@ -172,6 +172,17 @@ describe("DiscordNotifier", () => {
     expect(await notifier.send(note("x".repeat(5000)))).toEqual({ delivered: true, externalId: "9", error: null });
     expect(sent!.content).toHaveLength(2000);
     expect(sent!.allowed_mentions).toEqual({ parse: [] });
+  });
+
+  it("attaches a file beside the message", async () => {
+    let form: FormData | undefined;
+    const notifier = new DiscordNotifier({
+      webhookUrl: async () => SECRET,
+      fetch: async (_url, init) => { form = init!.body as FormData; return new Response('{"id":"9"}'); },
+    });
+    await notifier.send({ ...note("x"), file: { name: "r.pdf", type: "application/pdf", bytes: new Uint8Array([1, 2]) } });
+    expect(JSON.parse(String(form!.get("payload_json"))).allowed_mentions).toEqual({ parse: [] });
+    expect(form!.get("files[0]")).toMatchObject({ name: "r.pdf", type: "application/pdf", size: 2 });
   });
 
   it("never repeats the secret address in an error", async () => {

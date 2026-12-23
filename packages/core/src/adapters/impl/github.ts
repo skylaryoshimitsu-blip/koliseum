@@ -113,6 +113,10 @@ export class GitHubAdapter implements CodeHostingAdapter {
     return out;
   }
 
+  async getPullRequest(repo: string, number: number, signal?: AbortSignal): Promise<PullRequestSummary> {
+    return toPullRequest(await this.#http.getJson(`${API}/repos/${repo}/pulls/${number}`, signal));
+  }
+
   async listOpenPullRequests(
     repo: string,
     signal?: AbortSignal,

@@ -86,6 +86,8 @@ export interface RunRow {
   summary: string | null;
   output: string | null;
   cost_usd: number | null;
+  agent_seconds: number | null;
+  hands_on_seconds: number | null;
   started_at: string;
   finished_at: string | null;
   last_seen_at: string;
@@ -164,6 +166,7 @@ export const toRun = (r: RunRow): Run => ({
   summary: r.summary,
   output: r.output,
   costUsd: r.cost_usd,
+  agentSeconds: r.agent_seconds, handsOnSeconds: r.hands_on_seconds,
   startedAt: r.started_at,
   finishedAt: r.finished_at,
   lastSeenAt: r.last_seen_at,

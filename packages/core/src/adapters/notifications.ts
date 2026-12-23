@@ -12,12 +12,19 @@ export interface NotificationTarget {
   channel: string;
 }
 
+export interface NotificationFile {
+  name: string;
+  type: string;
+  bytes: Uint8Array;
+}
+
 export interface Notification {
   target: NotificationTarget;
   severity: Severity;
   title: string;
   body: string;
   url: string | null;
+  file?: NotificationFile;
 }
 
 export interface HealthChangeNotification extends Notification {

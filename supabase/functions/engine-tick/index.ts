@@ -169,6 +169,9 @@ var GitHubAdapter = class {
     }
     return out;
   }
+  async getPullRequest(repo, number, signal) {
+    return toPullRequest(await this.#http.getJson(`${API}/repos/${repo}/pulls/${number}`, signal));
+  }
   async listOpenPullRequests(repo, signal) {
     const pulls = await this.#http.getJson(
       `${API}/repos/${repo}/pulls?state=open&per_page=${PAGE}`,
@@ -636,16 +639,16 @@ var DiscordNotifier = class {
     }
     if (!url) return failed(`no address saved for #${channel}`);
     const text = [`**${notification.title}**`, notification.body, notification.url].filter(Boolean).join("\n");
+    const message = JSON.stringify({
+      content: text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH - 1)}\u2026` : text,
+      flags: SUPPRESS_EMBEDS,
+      // Text from commits and logs must never ping anyone.
+      allowed_mentions: { parse: [] }
+    });
     try {
       const response = await this.#fetch(`${url}?wait=true`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          content: text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH - 1)}\u2026` : text,
-          flags: SUPPRESS_EMBEDS,
-          // Text from commits and logs must never ping anyone.
-          allowed_mentions: { parse: [] }
-        }),
+        ...notification.file ? { body: withFile(message, notification.file) } : { headers: { "content-type": "application/json" }, body: message },
         signal: AbortSignal.timeout(TIMEOUT_MS)
       });
       if (!response.ok) return failed(`Discord answered ${response.status}`);
@@ -656,6 +659,12 @@ var DiscordNotifier = class {
     }
   }
 };
+function withFile(message, file) {
+  const form = new FormData();
+  form.append("payload_json", message);
+  form.append("files[0]", new Blob([file.bytes], { type: file.type }), file.name);
+  return form;
+}
 function failed(error) {
   return { delivered: false, externalId: null, error };
 }
@@ -721,6 +730,8 @@ var toRun = (r) => ({
   summary: r.summary,
   output: r.output,
   costUsd: r.cost_usd,
+  agentSeconds: r.agent_seconds,
+  handsOnSeconds: r.hands_on_seconds,
   startedAt: r.started_at,
   finishedAt: r.finished_at,
   lastSeenAt: r.last_seen_at
@@ -981,6 +992,18 @@ var PostgrestStore = class {
     const { rows } = await this.#request(`/runs?select=*&id=eq.${encodeURIComponent(id)}`);
     return rows[0] ? toRun(rows[0]) : null;
   }
+  async listFinishedSessions(since) {
+    const { rows: ended } = await this.#request(
+      `/runs?select=claude_session_id&kind=eq.agent_session&finished_at=gte.${encodeURIComponent(since)}`
+    );
+    const ids = [...new Set(ended.map((r) => r.claude_session_id))];
+    if (ids.length === 0) return [];
+    const list = ids.map((id) => encodeURIComponent(`"${id}"`)).join(",");
+    const { rows } = await this.#request(
+      `/runs?select=*&claude_session_id=in.(${list})&order=started_at`
+    );
+    return rows.map(toRun);
+  }
   async finishRun(id, result) {
     const at = (/* @__PURE__ */ new Date()).toISOString();
     await this.#request(`/runs?id=eq.${encodeURIComponent(id)}`, {
@@ -1216,12 +1239,216 @@ async function refreshHealth(store, project, connections, now) {
   });
 }
 
+// ../../packages/core/src/jobs/automations/report-pdf.ts
+var PAGE3 = [612, 792];
+var MARGIN = 62;
+var WIDTH = PAGE3[0] - 2 * MARGIN;
+var INDENT = 14;
+async function reportPdf(title, subtitle, sections) {
+  const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
+  const doc = await PDFDocument.create();
+  doc.setTitle(title);
+  const regular = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const ink = rgb(0.1, 0.1, 0.1);
+  const grey = rgb(0.35, 0.35, 0.35);
+  let page = doc.addPage(PAGE3);
+  let y = PAGE3[1] - MARGIN;
+  const write = (text, font, size, color = ink, bullet = false) => {
+    const x = MARGIN + (bullet ? INDENT : 0);
+    wrap(text, font, size, WIDTH - (bullet ? INDENT : 0)).forEach((line, i) => {
+      y -= size * 1.4;
+      if (y < MARGIN) {
+        page = doc.addPage(PAGE3);
+        y = PAGE3[1] - MARGIN - size * 1.4;
+      }
+      if (bullet && i === 0) page.drawText("\u2022", { x: MARGIN + 2, y, size, font, color });
+      page.drawText(line, { x, y, size, font, color });
+    });
+  };
+  write(title, bold, 18);
+  write(subtitle, regular, 10, grey);
+  for (const { heading, items } of sections) {
+    y -= 14;
+    if (y < MARGIN + 50) y = 0;
+    write(heading, bold, 13);
+    y -= 2;
+    for (const item of items) write(item, regular, 11, ink, true);
+  }
+  return await doc.save();
+}
+function wrap(text, font, size, width) {
+  const drawable = new Set(font.getCharacterSet());
+  const clean = [...text.replace(/→/g, "->").replace(/\s+/g, " ")].filter((c) => drawable.has(c.codePointAt(0))).join("");
+  const fits = (s) => font.widthOfTextAtSize(s, size) <= width;
+  const lines = [];
+  let line = "";
+  for (const word of clean.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if (fits(next)) {
+      line = next;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = word;
+    while (!fits(line)) {
+      let n = line.length - 1;
+      while (n > 1 && !fits(line.slice(0, n))) n--;
+      lines.push(line.slice(0, n));
+      line = line.slice(n);
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+// ../../packages/core/src/jobs/automations/work-report.ts
+var SESSION_FINISHED = "run.finished";
+var SETTLE_MS = 10 * 6e4;
+var RUN_NOW_MS = 30 * 24 * 60 * 6e4;
+var LOOKUP_TIMEOUT_MS = 1e4;
+var NO_SUMMARY = "Ended without a written summary.";
+var OWN = "own";
+async function finishedSessions(store, since, now, settleMs = SETTLE_MS) {
+  const sessions = groupBy(await store.listFinishedSessions(since), (r) => r.claudeSessionId);
+  if (sessions.size === 0) return [];
+  const projects = await store.listProjects();
+  const events = [];
+  for (const [sessionId, runs] of sessions) {
+    const closedAt = Math.max(...runs.map((r) => Date.parse(r.finishedAt ?? "") || 0));
+    if (runs.some((r) => r.status === "running") || closedAt > now.getTime() - settleMs) continue;
+    for (const [audience, mine] of groupBy(runs, (r) => audienceOf(r, projects))) {
+      if (!mine.some(didWork)) continue;
+      const ids = new Set(mine.map((r) => r.projectId));
+      events.push({
+        source: "engine",
+        type: SESSION_FINISHED,
+        severity: "info",
+        title: "Agent session finished",
+        url: null,
+        externalId: `session:${sessionId}:${audience}`,
+        occurredAt: new Date(closedAt).toISOString(),
+        payload: { sessionId, audience },
+        projectId: ids.size === 1 ? [...ids][0] : null
+      });
+    }
+  }
+  return events.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+}
+async function workReport({ event, store, now, secret }) {
+  const since = new Date(now.getTime() - RUN_NOW_MS).toISOString();
+  const wanted = event ?? (await finishedSessions(store, since, now, 0)).at(-1);
+  if (!wanted) throw new Error("no finished session to report");
+  const { sessionId, audience } = wanted.payload;
+  const [all, projects] = await Promise.all([store.listFinishedSessions(since), store.listProjects()]);
+  const session = all.filter((r) => r.claudeSessionId === sessionId);
+  const runs = session.filter((r) => audienceOf(r, projects) === audience);
+  if (runs.length === 0) throw new Error("the session is no longer closed");
+  const mixed = runs.length < session.length;
+  const forClient = audience !== OWN;
+  const names = [...new Set(runs.map((r) => projects.find((p) => p.id === r.projectId)?.name ?? r.repo?.split("/").at(-1) ?? "Unknown"))];
+  const pulls = await pullRequests(runs, store, secret);
+  const commits = runs.reduce((n, r) => n + r.commits, 0);
+  const start = runs.map((r) => r.startedAt).reduce((a, b) => Date.parse(a) < Date.parse(b) ? a : b);
+  const period = `${manila(start)} to ${manila(wanted.occurredAt)} (Manila time)`;
+  const ended = runs.some((r) => r.status === "failed") ? "Ended with a failure" : runs.some((r) => r.status === "cancelled") ? "Stopped before it was finished" : null;
+  const sections = [
+    { heading: "Outcome", items: ended ? [ended] : [] },
+    { heading: "What was done", items: whatWasDone(runs, forClient && mixed) },
+    { heading: "Pull requests", items: pulls },
+    { heading: "Commits", items: commits > 0 ? [String(commits)] : [] },
+    { heading: "Time", items: timeSpent(runs, mixed, forClient) }
+  ].filter((s) => s.items.length > 0);
+  const title = `Work Report: ${names.join(", ")}`;
+  const day = new Date(Date.parse(wanted.occurredAt) + 8 * 60 * 6e4).toISOString().slice(0, 10);
+  return {
+    title,
+    summary: `${names.join(", ")}: ${plural(pulls.length, "PR")}, ${plural(commits, "commit")}`,
+    output: [period, ...sections.map((s) => `
+**${s.heading}**
+${s.items.map((i) => `\u2022 ${i}`).join("\n")}`)].join("\n"),
+    file: {
+      name: `work-report-${names.join("-").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${day}.pdf`,
+      type: "application/pdf",
+      bytes: await reportPdf(title, period, sections)
+    }
+  };
+}
+function groupBy(items, keyOf) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const item of items) groups.set(keyOf(item), [...groups.get(keyOf(item)) ?? [], item]);
+  return groups;
+}
+function audienceOf(run, projects) {
+  const project = projects.find((p) => p.id === run.projectId);
+  return project?.kind === "client" ? project.id : OWN;
+}
+var written = (run) => run.summary !== null && !run.summary.startsWith(NO_SUMMARY);
+function didWork(run) {
+  return run.commits > 0 || run.pullRequests.length > 0 || written(run);
+}
+function whatWasDone(runs, hideWritten) {
+  const lines = runs.flatMap((r) => {
+    if (r.summary === null || hideWritten && written(r)) return [];
+    return r.summary.split("\n").filter((l) => l.trim() && l !== NO_SUMMARY && !l.startsWith("PRs opened:"));
+  });
+  return [...new Set(lines)];
+}
+function timeSpent(runs, mixed, forClient) {
+  if (mixed && forClient) return ["Not measured separately for this project"];
+  const longest = (values) => {
+    const known = values.filter((v) => v !== null);
+    return known.length > 0 ? duration(Math.max(...known)) : "not measured";
+  };
+  return [
+    `Hands-on (Golden): ${longest(runs.map((r) => r.handsOnSeconds))}`,
+    `Agent run time: ${longest(runs.map((r) => r.agentSeconds))}`,
+    ...mixed ? ["Both cover the whole session, client work included"] : []
+  ];
+}
+async function pullRequests(runs, store, secret) {
+  const links = runs.flatMap((r) => r.pullRequests.map((p) => ({ repo: r.repo ?? "", ...p }))).sort((a, b) => a.repo.localeCompare(b.repo) || (a.number ?? 0) - (b.number ?? 0));
+  if (links.length === 0) return [];
+  const tokens = (await store.listConnections()).filter((c) => c.provider === "github").map((c) => secret(c.secretName)).filter((t) => t !== void 0);
+  const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
+  return await Promise.all(links.map(async ({ repo, number, url }) => {
+    let found = null;
+    for (const token of tokens) {
+      if (found || number === void 0) break;
+      found = await new GitHubAdapter({ token }).getPullRequest(repo, number, signal).catch(() => null);
+    }
+    return `#${number ?? "?"} ${found ? `${found.title} (${found.state})` : "(could not be read from GitHub)"}` + (url ? `: ${url}` : "");
+  }));
+}
+function manila(at) {
+  return new Date(at).toLocaleString("en-US", {
+    timeZone: "Asia/Manila",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit"
+  }).replace(/\u202f/g, " ");
+}
+function duration(seconds) {
+  const minutes = Math.round(seconds / 60);
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
 // ../../packages/core/src/jobs/automations/actions.ts
 var AUTOMATION_ACTIONS = {
   "engine.check": {
     description: "Connections syncing and projects failing",
     channel: "logs",
     run: engineCheck
+  },
+  "work.report": {
+    description: "What a session did, its PRs and time, with a PDF",
+    channel: "reports",
+    run: workReport
   }
 };
 async function engineCheck({ store }) {
@@ -1312,19 +1539,19 @@ async function due(store, automation, enabledAt, now) {
   }
   if (trigger.kind === "event") {
     const since = new Date(Math.max(Date.parse(enabledAt), now.getTime() - DAY_MS2)).toISOString();
-    const events = await store.listEventsSince(trigger.type, since, EVENTS_PER_PASS);
+    const events = trigger.type === SESSION_FINISHED ? await finishedSessions(store, since, now) : await store.listEventsSince(trigger.type, since, EVENTS_PER_PASS);
     return events.filter((e) => Object.entries(trigger.filters).every(([k, v]) => e.payload[k] === v)).reverse().map((event) => ({ key: `event:${event.source}:${event.externalId}`, event }));
   }
   return [];
 }
-async function execute({ store, notifier, now, actions = AUTOMATION_ACTIONS }, automation, run, event) {
+async function execute({ store, notifier, now, secret = () => void 0, actions = AUTOMATION_ACTIONS }, automation, run, event) {
   const action = Object.hasOwn(actions, automation.action) ? actions[automation.action] : void 0;
   let status = "succeeded";
   let result;
   try {
     if (!action) throw new Error(`no job named ${automation.action}`);
     if (automation.gate !== "none") throw new Error(`its ${automation.gate} gate is not built yet`);
-    result = await action.run({ automation, event, store, now });
+    result = await action.run({ automation, event, store, now, secret });
   } catch (error) {
     status = "failed";
     result = { summary: `Failed: ${messageOf2(error)}` };
@@ -1334,9 +1561,10 @@ async function execute({ store, notifier, now, actions = AUTOMATION_ACTIONS }, a
     const sent = await notifier.send({
       target: { channel: status === "failed" ? "logs" : action?.channel ?? "logs" },
       severity: status === "failed" ? "critical" : "info",
-      title: `${probation ? "PROBATION \xB7 " : ""}${automation.name}`,
+      title: `${probation ? "PROBATION \xB7 " : ""}${result.title ?? automation.name}`,
       body: result.output ?? result.summary,
-      url: null
+      url: null,
+      ...result.file ? { file: result.file } : {}
     });
     if (!sent.delivered) {
       status = "failed";
@@ -1377,7 +1605,7 @@ Deno.serve(async (req) => {
   const notifier = new DiscordNotifier({ webhookUrl: (channel) => store.discordWebhookUrl(channel) });
   const body = await req.json().catch(() => null);
   if (typeof body?.automation_run === "string") {
-    const line = await runRequested({ store, notifier, now: /* @__PURE__ */ new Date() }, body.automation_run);
+    const line = await runRequested({ store, notifier, now: /* @__PURE__ */ new Date(), secret: (name) => Deno.env.get(name) }, body.automation_run);
     console.log(`engine-tick: automation ${line}`);
     return json(200, { ok: true, automation: line });
   }
@@ -1417,7 +1645,7 @@ Deno.serve(async (req) => {
   console.log(`engine-tick: runs marked stale: ${staleRuns}`);
   let automations;
   try {
-    automations = await runAutomations({ store, notifier, now: /* @__PURE__ */ new Date() });
+    automations = await runAutomations({ store, notifier, now: /* @__PURE__ */ new Date(), secret: (name) => Deno.env.get(name) });
   } catch (error) {
     automations = [`could not run: ${messageOf3(error)}`];
   }

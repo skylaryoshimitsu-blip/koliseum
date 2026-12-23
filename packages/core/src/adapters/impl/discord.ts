@@ -5,7 +5,7 @@
  * messages, so an error from here never repeats what fetch said.
  */
 
-import type { DeliveryResult, Notification } from "../notifications.ts";
+import type { DeliveryResult, Notification, NotificationFile } from "../notifications.ts";
 import type { FetchLike } from "./http.ts";
 
 /** Discord refuses a longer message. */
@@ -40,16 +40,18 @@ export class DiscordNotifier {
 
     const text = [`**${notification.title}**`, notification.body, notification.url]
       .filter(Boolean).join("\n");
+    const message = JSON.stringify({
+      content: text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH - 1)}…` : text,
+      flags: SUPPRESS_EMBEDS,
+      // Text from commits and logs must never ping anyone.
+      allowed_mentions: { parse: [] },
+    });
     try {
       const response = await this.#fetch(`${url}?wait=true`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          content: text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH - 1)}…` : text,
-          flags: SUPPRESS_EMBEDS,
-          // Text from commits and logs must never ping anyone.
-          allowed_mentions: { parse: [] },
-        }),
+        ...(notification.file
+          ? { body: withFile(message, notification.file) }
+          : { headers: { "content-type": "application/json" }, body: message }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!response.ok) return failed(`Discord answered ${response.status}`);
@@ -59,6 +61,13 @@ export class DiscordNotifier {
       return failed("could not reach Discord");
     }
   }
+}
+
+function withFile(message: string, file: NotificationFile): FormData {
+  const form = new FormData();
+  form.append("payload_json", message);
+  form.append("files[0]", new Blob([file.bytes as BlobPart], { type: file.type }), file.name);
+  return form;
 }
 
 function failed(error: string): DeliveryResult {

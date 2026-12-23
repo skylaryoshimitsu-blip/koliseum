@@ -122,6 +122,12 @@ export class FakeStore implements Store {
     this.runs.push(run);
     return run;
   }
+  sessionRuns: Run[] = [];
+  async listFinishedSessions(since: string) {
+    const ended = this.sessionRuns.filter((r) => r.finishedAt !== null && r.finishedAt >= since)
+      .map((r) => r.claudeSessionId);
+    return this.sessionRuns.filter((r) => ended.includes(r.claudeSessionId));
+  }
   async getRun(id: string) { return this.runs.find((r) => r.id === id) ?? null; }
   async finishRun(id: string, result: Pick<Run, "summary" | "output"> & { status: Run["status"] }) {
     Object.assign(this.runs.find((r) => r.id === id)!, result);
@@ -133,7 +139,7 @@ export function automationRun(over: Partial<Run & { key: string }> = {}): Run & 
     id: "run_1", taskId: null, projectId: null, kind: "automation", status: "running",
     source: "engine", claudeSessionId: null, automationId: "a1", repo: null, branch: null,
     headSha: null, commits: 0, pushes: 0, pullRequests: [], summary: null, output: null,
-    costUsd: null, startedAt: "", finishedAt: null, lastSeenAt: "", key: "manual:1", ...over,
+    costUsd: null, agentSeconds: null, handsOnSeconds: null, startedAt: "", finishedAt: null, lastSeenAt: "", key: "manual:1", ...over,
   };
 }
 
