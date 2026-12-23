@@ -7,7 +7,7 @@
  */
 
 import type {
-  Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState,
+  Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState,
 } from "@koliseum/core";
 
 /** How many events the feed shows. */
@@ -73,6 +73,8 @@ export interface ChatData {
   specs: ChatSpecRow[];
   /** Actions its replies suggested, in order. */
   cards: ChatCardRow[];
+  /** Attached to its messages, in order. */
+  files: MessageFileRow[];
   models: ChatModelRow[];
   providers: ModelProviderRow[];
   selectedModel: string;

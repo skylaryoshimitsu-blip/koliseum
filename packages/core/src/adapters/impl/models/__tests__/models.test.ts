@@ -202,3 +202,47 @@ describe("tools", () => {
     ]);
   });
 });
+
+describe("attached files", () => {
+  const files: ModelRequest["messages"][number]["files"] = [
+    { kind: "image", name: "a.png", mediaType: "image/png", data: "QUJD", tokens: 1 },
+    { kind: "pdf", name: "b.pdf", mediaType: "application/pdf", data: "REVG", tokens: 1 },
+  ];
+  const messages: ModelRequest["messages"] = [
+    { role: "user", content: "Look", files }, { role: "assistant", content: "Seen" }, { role: "user", content: "", files: files.slice(0, 1) },
+  ];
+  const png = "data:image/png;base64,QUJD", pdf = "data:application/pdf;base64,REVG";
+  const picture = { type: "image", source: { type: "base64", media_type: "image/png", data: "QUJD" } };
+
+  it.each<[ModelProtocol, string, unknown[]]>([
+    ["anthropic", "messages", [
+      { role: "user", content: [
+        picture, { type: "document", title: "b.pdf", source: { type: "base64", media_type: "application/pdf", data: "REVG" } },
+        { type: "text", text: "Look" },
+      ] },
+      { role: "assistant", content: "Seen" },
+      { role: "user", content: [picture] },
+    ]],
+    ["openai-responses", "input", [
+      { role: "user", content: [
+        { type: "input_image", detail: "auto", image_url: png }, { type: "input_file", filename: "b.pdf", file_data: pdf },
+        { type: "input_text", text: "Look" },
+      ] },
+      { role: "assistant", content: "Seen" },
+      { role: "user", content: [{ type: "input_image", detail: "auto", image_url: png }] },
+    ]],
+    ["openai-chat", "messages", [
+      { role: "system", content: "Be brief." },
+      { role: "user", content: [
+        { type: "image_url", image_url: { url: png } }, { type: "file", file: { filename: "b.pdf", file_data: pdf } },
+        { type: "text", text: "Look" },
+      ] },
+      { role: "assistant", content: "Seen" },
+      { role: "user", content: [{ type: "image_url", image_url: { url: png } }] },
+    ]],
+  ])("go to %s in its own form, before the text", async (protocol, key, expected) => {
+    const fake = provider([]);
+    await run(protocol, "https://x.test/v1", fake, undefined, { messages }).catch(() => {});
+    expect(fake.sent[0]?.body[key]).toEqual(expected);
+  });
+});

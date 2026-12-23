@@ -1,7 +1,7 @@
 /** Claude, through the Messages API. */
 
 import Anthropic from "@anthropic-ai/sdk";
-import type { ModelEvent, ModelRequest, ModelsAdapter } from "../../models.ts";
+import type { ModelEvent, ModelMessage, ModelRequest, ModelsAdapter } from "../../models.ts";
 import type { ModelsAdapterOptions } from "./index.ts";
 
 export class AnthropicModels implements ModelsAdapter {
@@ -20,7 +20,7 @@ export class AnthropicModels implements ModelsAdapter {
       max_tokens: request.maxOutputTokens,
       system: request.system,
       messages: [
-        ...request.messages,
+        ...request.messages.map(message),
         ...rounds.flatMap(({ asked, results }): Anthropic.MessageParam[] => [
           { role: "assistant", content: asked as Anthropic.ContentBlockParam[] },
           {
@@ -75,4 +75,17 @@ export class AnthropicModels implements ModelsAdapter {
       asked: content,
     };
   }
+}
+
+function message({ role, content, files }: ModelMessage): Anthropic.MessageParam {
+  if (!files) return { role, content };
+  return {
+    role,
+    content: [
+      ...files.map(({ name, mediaType, data }): Anthropic.ContentBlockParam => mediaType === "application/pdf"
+        ? { type: "document", title: name, source: { type: "base64", media_type: mediaType, data } }
+        : { type: "image", source: { type: "base64", media_type: mediaType, data } }),
+      ...(content ? [{ type: "text" as const, text: content }] : []),
+    ],
+  };
 }

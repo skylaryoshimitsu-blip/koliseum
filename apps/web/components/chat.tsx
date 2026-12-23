@@ -10,12 +10,17 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { ChatCardRow, ChatLine, ChatModelRow, ChatSpecRow, ConversationRow, Lookup, MessageRow, MessageStatus } from "@koliseum/core";
+import {
+  FILE_LIMITS,
+  type ChatCardRow, type ChatLine, type ChatModelRow, type ChatSpecRow, type ConversationRow, type Lookup,
+  type MessageRow, type MessageStatus,
+} from "@koliseum/core";
 import { stopReply } from "@/app/actions.ts";
 import type { ChatData } from "@/lib/shapes.ts";
 import { createClient } from "@/lib/supabase/client.ts";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/env.ts";
 import { ChatCard } from "./chat-card.tsx";
+import { DraftFiles, prepareFile, SentFiles, uploadFile, type DraftFile, type ShownFile } from "./chat-files.tsx";
 import { ChatList } from "./chat-list.tsx";
 import { ChatDetails, NewChatDetails, SpecAction } from "./chat-tools.tsx";
 import { chatHref, dollars, modelLabel } from "./chat-words.ts";
@@ -32,6 +37,7 @@ const ENDED: Partial<Record<MessageStatus, string>> = {
 /** The turn being written, until the saved rows include it. */
 interface Pending {
   question: string | null;
+  files: ShownFile[];
   text: string;
   messageId: string | null;
   /** What it is looking up, until it writes again. */
@@ -40,10 +46,13 @@ interface Pending {
 
 export function Chat({ data, projects, now }: { data: ChatData; projects: ShellProject[]; now: string }) {
   const router = useRouter();
-  const { conversations, filter, conversation, messages, specs, cards, models, providers, spentUsd, capUsd } = data;
+  const { conversations, filter, conversation, messages, specs, cards, files, models, providers, spentUsd, capUsd } = data;
 
   const [model, setModel] = useState(data.selectedModel);
   const [draft, setDraft] = useState("");
+  const [attached, setAttached] = useState<DraftFile[]>([]);
+  const [preparing, setPreparing] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
@@ -75,14 +84,33 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
     end.current?.scrollIntoView({ block: "end" });
   }, [messages.length, live?.question]);
 
-  async function send(content: string | null) {
+  const chosenModel = models.find((m) => m.id === model);
+  const unreadable = attached.find((f) => f.kind !== "text" && !chosenModel?.files.includes(f.kind));
+
+  async function attach(chosen: File[]) {
+    if (chosen.length === 0) return;
+    setError(null);
+    setPreparing(true);
+    const room = FILE_LIMITS.perMessage - attached.length;
+    const results = await Promise.allSettled(chosen.slice(0, room).map(prepareFile));
+    setAttached((now) => [...now, ...results.flatMap((r) => r.status === "fulfilled" ? [r.value] : [])]);
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed) setError((failed.reason as Error).message);
+    else if (chosen.length > room) setError(`Attach up to ${FILE_LIMITS.perMessage} files to a message.`);
+    setPreparing(false);
+  }
+
+  async function send(content: string | null, files: DraftFile[] = []) {
     setError(null);
     setDraft("");
-    setPending({ question: content, text: "", messageId: null, lookup: null });
+    setAttached([]);
+    setPending({ question: content, files, text: "", messageId: null, lookup: null });
     let conversationId = conversation?.id ?? null;
     let started = false;
     try {
-      const { data: { session } } = await createClient().auth.getSession();
+      const supabase = createClient();
+      await Promise.all(files.map((f) => uploadFile(supabase, f)));
+      const { data: { session } } = await supabase.auth.getSession();
       const response = await fetch(`${SUPABASE_URL}/functions/v1/chat`, {
         method: "POST",
         headers: {
@@ -93,6 +121,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
         body: JSON.stringify({
           conversation: conversationId, model, content,
           project: newProject, context: withContext && newProject !== null,
+          files: files.map(({ id, name }) => ({ path: id, name })),
         }),
       });
       if (!response.ok || !response.body) {
@@ -114,6 +143,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
       if (!started) {
         setPending(null);
         setDraft(content ?? "");
+        setAttached(files);
         setError(cause instanceof Error ? cause.message : "That could not be sent. Try again.");
         return;
       }
@@ -127,9 +157,11 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
     }
   }
 
+  const canSend = !busy && !preparing && !unreadable && (draft.trim() !== "" || attached.length > 0);
+
   function submit() {
     const content = draft.trim();
-    if (content && !busy) void send(content);
+    if (canSend) void send(content, attached);
   }
 
   async function stop(messageId: string) {
@@ -213,7 +245,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
               </p>
             ) : null}
             {shown.map((m) => m.role === "user"
-              ? <Question key={m.id} text={m.content} />
+              ? <Question key={m.id} text={m.content} files={files.filter((f) => f.message_id === m.id)} />
               : (
                 <Reply
                   key={m.id}
@@ -225,7 +257,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
                   chatTitle={conversation?.title ?? ""}
                 />
               ))}
-            {live?.question ? <Question text={live.question} /> : null}
+            {live && live.question !== null ? <Question text={live.question} files={live.files} /> : null}
             {live ? (
               <div aria-busy="true">
                 <Byline label={modelLabel(models, model)} />
@@ -240,6 +272,12 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
         <footer className="border-t border-line px-5 py-4">
           <div className="mx-auto flex max-w-[760px] flex-col gap-2">
             {error ? <p role="alert" className="m-0 text-[13px] text-bad">{error}</p> : null}
+            {unreadable ? (
+              <p role="alert" className="m-0 text-[13px] text-warn">
+                {modelLabel(models, model)} cannot read {unreadable.kind === "pdf" ? "PDFs" : "images"}. Pick another model, or remove the file.
+              </p>
+            ) : null}
+            <DraftFiles files={attached} onRemove={(id) => setAttached((now) => now.filter((f) => f.id !== id))} />
             <form
               className="flex items-end gap-2"
               onSubmit={(e) => {
@@ -247,8 +285,34 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
                 submit();
               }}
             >
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                aria-label="Files to attach"
+                onChange={(e) => {
+                  const chosen = [...e.target.files ?? []];
+                  e.target.value = "";
+                  void attach(chosen);
+                }}
+              />
+              <button
+                type="button"
+                disabled={preparing || attached.length >= FILE_LIMITS.perMessage}
+                onClick={() => picker.current?.click()}
+                className="rounded-[10px] border border-line-strong bg-card px-3 py-2.5 text-[13px] text-ink disabled:opacity-50"
+              >
+                {preparing ? "Adding…" : "Attach"}
+              </button>
               <textarea
                 value={draft}
+                onPaste={(e) => {
+                  const pasted = [...e.clipboardData.files];
+                  if (pasted.length === 0) return;
+                  e.preventDefault();
+                  if (!preparing) void attach(pasted);
+                }}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
                   // On a phone, Enter stays a new line; there is a Send button to tap.
@@ -274,7 +338,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
               ) : (
                 <button
                   type="submit"
-                  disabled={!draft.trim()}
+                  disabled={!canSend}
                   className="rounded-[10px] border-0 bg-accent px-4 py-2.5 text-[13px] font-semibold text-ground disabled:opacity-50"
                 >
                   Send
@@ -297,10 +361,11 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
   );
 }
 
-function Question({ text }: { text: string }) {
+function Question({ text, files }: { text: string; files: ShownFile[] }) {
   return (
-    <div className="max-w-[85%] self-end rounded-[12px] bg-card-raised px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-      {text}
+    <div className="flex max-w-[85%] flex-col gap-2 self-end rounded-[12px] bg-card-raised px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <SentFiles files={files} />
+      {text || null}
     </div>
   );
 }

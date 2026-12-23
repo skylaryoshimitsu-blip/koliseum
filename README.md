@@ -211,6 +211,15 @@ reply reads the real approval or automation from `chat_cards`. The page's Confir
 calls `confirm_chat_action`, which uses the same functions as Home and Automations.
 No tool reaches it, so a model cannot confirm its own suggestion.
 
+Images, PDFs and text files can be attached. The browser shrinks pictures, which
+also drops a photo's location, and uploads to the private `chat-files` bucket;
+`begin_chat_turn` then records them in `message_files`, taking type and size from
+storage. The function reads them with the owner's sign-in. Text files go to the
+model as text, so any model can read those; `chat_models.files` says whether it
+also reads `image` and `pdf`, and a new model starts with neither. Every message
+sends the chat's files again, which is why a chat holds at most 20 files and 10 MB
+and a PDF at most 50 pages.
+
 Old chats come in through `/chat/import`. The export is opened in the browser and
 only its text goes to `import_chats`; `read-export.ts` knows both formats. A chat
 is kept once, by the provider's own id. Search has no index: it took about half a

@@ -27,9 +27,11 @@ const tokens = (text: string) => Math.ceil(text.length / 3.5);
  */
 export function estimateUsage(
   reported: ModelUsage | null, sent: string[], written: string,
+  /** Tokens in the files sent along. */
+  attached = 0,
 ): ModelUsage {
   const base = reported ?? {
-    inputTokens: sent.reduce((sum, text) => sum + tokens(text), 0),
+    inputTokens: sent.reduce((sum, text) => sum + tokens(text), attached),
     cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0,
   };
   return { ...base, outputTokens: Math.max(base.outputTokens, tokens(written)) };

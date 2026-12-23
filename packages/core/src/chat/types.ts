@@ -1,6 +1,7 @@
 /** Rows and messages of Chat, shared by the function that writes and the page that reads. */
 
-import type { ModelMessage, ModelProtocol } from "../adapters/models.ts";
+import type { ModelProtocol } from "../adapters/models.ts";
+import type { FileKind } from "./files.ts";
 import type { ImportSource } from "./read-export.ts";
 import type { Decision, GateType, Timestamp } from "../types.ts";
 
@@ -29,6 +30,8 @@ export interface ChatModelRow {
   enabled: boolean;
   sort: number;
   tools: ToolLevel;
+  /** What it can read besides text. */
+  files: Exclude<FileKind, "text">[];
 }
 
 /** What a model may use in chat: nothing, lookups, or lookups and cards that suggest an action. */
@@ -118,6 +121,18 @@ export interface MessageRow {
   created_at: Timestamp;
 }
 
+/** A file attached to a message. */
+export interface MessageFileRow {
+  id: string;
+  message_id: string;
+  position: number;
+  name: string;
+  kind: FileKind;
+  size: number;
+  /** Its name in the chat-files bucket. */
+  path: string;
+}
+
 /** What begin_chat_turn returns. */
 export interface ChatTurn {
   conversation_id: string;
@@ -125,7 +140,14 @@ export interface ChatTurn {
   model: ChatModelRow;
   provider: ModelProviderRow;
   context: string | null;
-  history: ModelMessage[];
+  history: HistoryMessage[];
+}
+
+/** A saved message, with its files still to be read. */
+export interface HistoryMessage {
+  role: "user" | "assistant";
+  content: string;
+  files?: Pick<MessageFileRow, "path" | "name" | "kind">[];
 }
 
 /** The columns a finished reply fills in. */

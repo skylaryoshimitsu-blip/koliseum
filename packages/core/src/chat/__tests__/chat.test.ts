@@ -5,7 +5,7 @@ import { costUsd, explain, writeReply, type ChatModelRow, type ChatTurn, type Lo
 const MODEL: ChatModelRow = {
   id: "m", provider_id: "p", label: "M", hint: "", input_price: 4, cached_input_price: 0.2,
   cache_write_price: 5, output_price: 20, long_input_from: null, long_input_factor: 1,
-  long_output_factor: 1, max_output_tokens: 1000, options: {}, enabled: true, sort: 1, tools: "read",
+  long_output_factor: 1, max_output_tokens: 1000, options: {}, enabled: true, sort: 1, tools: "read", files: ["image"],
 };
 const TURN: ChatTurn = {
   conversation_id: "c", message_id: "r", model: MODEL,
@@ -25,7 +25,7 @@ const endless = adapter(async function* ({ signal }) {
 
 function reply(model: ModelsAdapter, over: Partial<Parameters<typeof writeReply>[0]> = {}) {
   return writeReply({
-    turn: TURN, adapter: model, system: "s", onText: () => {}, save: async () => true,
+    turn: TURN, messages: [{ role: "user", content: "Hi there" }], adapter: model, system: "s", onText: () => {}, save: async () => true,
     timeLimitMs: 5_000, saveEveryMs: 5, ...over,
   });
 }

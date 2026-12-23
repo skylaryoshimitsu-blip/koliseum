@@ -1,7 +1,7 @@
 /** Any provider, gateway or local server offering Chat Completions. */
 
 import OpenAI from "openai";
-import { readArguments, type ModelEvent, type ModelRequest, type ModelsAdapter } from "../../models.ts";
+import { readArguments, type ModelEvent, type ModelMessage, type ModelRequest, type ModelsAdapter } from "../../models.ts";
 import type { ModelsAdapterOptions } from "./index.ts";
 
 export class OpenAiChatModels implements ModelsAdapter {
@@ -19,7 +19,7 @@ export class OpenAiChatModels implements ModelsAdapter {
       model: request.model,
       messages: [
         { role: "system", content: request.system },
-        ...request.messages,
+        ...request.messages.map(message),
         ...rounds.flatMap(({ asked, results }): OpenAI.ChatCompletionMessageParam[] => [
           asked as OpenAI.ChatCompletionAssistantMessageParam,
           ...results.map(({ id, output }) => ({ role: "tool" as const, tool_call_id: id, content: output })),
@@ -85,4 +85,20 @@ export class OpenAiChatModels implements ModelsAdapter {
       }
     }
   }
+}
+
+function message({ role, content, files }: ModelMessage): OpenAI.ChatCompletionMessageParam {
+  if (!files || role !== "user") return { role, content };
+  return {
+    role,
+    content: [
+      ...files.map(({ kind, name, mediaType, data }): OpenAI.ChatCompletionContentPart => {
+        const url = `data:${mediaType};base64,${data}`;
+        return kind === "pdf"
+          ? { type: "file", file: { filename: name, file_data: url } }
+          : { type: "image_url", image_url: { url } };
+      }),
+      ...(content ? [{ type: "text" as const, text: content }] : []),
+    ],
+  };
 }
