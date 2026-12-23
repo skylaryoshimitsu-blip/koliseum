@@ -25,7 +25,7 @@ export type { HomeData, ProjectDetail } from "./shapes.ts";
 export async function loadHome(): Promise<HomeData> {
   const supabase = await createClient();
 
-  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations] =
+  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs] =
     await Promise.all([
       supabase.from("projects").select("*"),
       supabase.from("resources").select("*").eq("archived", false),
@@ -49,6 +49,13 @@ export async function loadHome(): Promise<HomeData> {
         .eq("decision", "pending")
         .order("created_at", { ascending: false }),
       supabase.from("automations").select("id, name"),
+      supabase
+        .from("runs")
+        .select("output, started_at, automations!inner(action)")
+        .eq("automations.action", "morning.brief")
+        .eq("status", "succeeded")
+        .order("started_at", { ascending: false })
+        .limit(1),
     ]);
 
   const settingsMap: Record<string, unknown> = {};
@@ -56,7 +63,10 @@ export async function loadHome(): Promise<HomeData> {
     settingsMap[row.key] = row.value;
   }
 
+  const brief = ((briefs.data ?? []) as { output: string | null; started_at: string }[])[0];
+
   return {
+    brief: brief?.output ? { output: brief.output, at: brief.started_at } : null,
     automationNames: Object.fromEntries(
       ((automations.data ?? []) as { id: string; name: string }[]).map((a) => [a.id, a.name]),
     ),

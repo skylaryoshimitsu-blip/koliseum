@@ -6,3 +6,4 @@ export * from "./jobs/index.ts";
 export * from "./store/rows.ts";
 export * from "./view/home.ts";
 export * from "./view/automations.ts";
+export * from "./view/brief.ts";

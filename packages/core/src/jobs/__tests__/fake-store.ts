@@ -1,7 +1,7 @@
 /** An in-memory Store, so the jobs can be tested without a database. */
 
 import type {
-  Automation, Connection, Event, Health, Project, Resource, Run, Store, SyncState, TriggerEvent,
+  Approval, Automation, Connection, Event, Health, Project, Resource, Run, Store, SyncState, TriggerEvent,
 } from "../../types.ts";
 
 export class FakeStore implements Store {
@@ -128,6 +128,9 @@ export class FakeStore implements Store {
       .map((r) => r.claudeSessionId);
     return this.sessionRuns.filter((r) => ended.includes(r.claudeSessionId));
   }
+  approvals: Approval[] = [];
+  async listPendingApprovals() { return this.approvals; }
+  async listRunningSessions() { return this.sessionRuns.filter((r) => r.status === "running"); }
   async getRun(id: string) { return this.runs.find((r) => r.id === id) ?? null; }
   async finishRun(id: string, result: Pick<Run, "summary" | "output"> & { status: Run["status"] }) {
     Object.assign(this.runs.find((r) => r.id === id)!, result);

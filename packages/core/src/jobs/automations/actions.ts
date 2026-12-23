@@ -7,6 +7,7 @@
 
 import type { NotificationFile } from "../../adapters/notifications.ts";
 import type { Automation, Store, TriggerEvent } from "../../types.ts";
+import { morningBrief } from "./morning-brief.ts";
 import { workReport } from "./work-report.ts";
 
 export interface ActionContext {
@@ -47,6 +48,11 @@ export const AUTOMATION_ACTIONS: Record<string, AutomationAction> = {
     description: "What a session did, its PRs and time, with a PDF",
     channel: "reports",
     run: workReport,
+  },
+  "morning.brief": {
+    description: "What needs you, deploys, open PRs and sessions in progress",
+    channel: "logs",
+    run: morningBrief,
   },
 };
 

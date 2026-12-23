@@ -11,6 +11,7 @@ import type { PullRequestSummary } from "../../adapters/code-hosting.ts";
 import type { Project, Run, Store, TriggerEvent } from "../../types.ts";
 import type { ActionContext, ActionResult } from "./actions.ts";
 import { reportPdf } from "./report-pdf.ts";
+import { groupBy, manila, plural } from "./words.ts";
 
 /** The trigger type for a session that has closed. It is read from `runs`, not `events`. */
 export const SESSION_FINISHED = "run.finished";
@@ -103,12 +104,6 @@ export async function workReport({ event, store, now, secret }: ActionContext): 
   };
 }
 
-function groupBy<T>(items: T[], keyOf: (item: T) => string): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const item of items) groups.set(keyOf(item), [...(groups.get(keyOf(item)) ?? []), item]);
-  return groups;
-}
-
 function audienceOf(run: Run, projects: Project[]): string {
   const project = projects.find((p) => p.id === run.projectId);
   return project?.kind === "client" ? project.id : OWN;
@@ -168,18 +163,7 @@ async function pullRequests(
   }));
 }
 
-function manila(at: string): string {
-  return new Date(at).toLocaleString("en-US", {
-    timeZone: "Asia/Manila", weekday: "short", month: "short", day: "numeric",
-    hour: "numeric", minute: "2-digit",
-  }).replace(/\u202f/g, " ");
-}
-
 function duration(seconds: number): string {
   const minutes = Math.round(seconds / 60);
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }

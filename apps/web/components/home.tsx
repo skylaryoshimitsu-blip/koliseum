@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  connectionFlags, filterProjects, freshness, projectCards, recentRuns, search,
+  briefSections, connectionFlags, filterProjects, freshness, projectCards, recentRuns, search,
   unassignedByProvider, STALE_AFTER_MINUTES,
   type OwnerFilter, type RunView,
 } from "@koliseum/core";
@@ -110,6 +110,8 @@ export function Home({ data, now, email }: {
         <SearchResults hits={hits} at={at} onClear={() => setQuery("")} />
       ) : (
         <>
+          {data.brief ? <MorningBrief brief={data.brief} at={at} /> : null}
+
           {groups.length > 0 ? (
             <UnassignedTray
               groups={groups}
@@ -373,6 +375,32 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
         {error ? <span className="text-[11px] text-bad">{error}</span> : null}
       </div>
     </li>
+  );
+}
+
+function MorningBrief({ brief, at }: { brief: NonNullable<HomeData["brief"]>; at: Date }) {
+  return (
+    <Panel
+      title="Morning brief"
+      action={<span className="text-[12px] text-faint">{sinceWords(brief.at, at)}</span>}
+    >
+      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+        {briefSections(brief.output).map(({ heading, items }) => (
+          <div key={heading} className="min-w-0">
+            <h3 className="m-0 mb-1 text-[12px] font-medium text-faint">{heading}</h3>
+            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+              {items.map((parts, i) => (
+                <li key={i} className="break-words">
+                  {parts.map(({ text, url }, j) => url
+                    ? <a key={j} href={url} target="_blank" rel="noreferrer">{text}</a>
+                    : <span key={j}>{text}</span>)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </Panel>
   );
 }
 

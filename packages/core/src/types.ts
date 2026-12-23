@@ -233,6 +233,10 @@ export interface Store {
   getRun(id: string): Promise<Run | null>;
   /** Every run of each agent session that had a run finish since `since`. */
   listFinishedSessions(since: Timestamp): Promise<Run[]>;
+  /** Agent sessions running now, one run per repo. */
+  listRunningSessions(): Promise<Run[]>;
+  /** Gates the owner has not decided yet, oldest first. */
+  listPendingApprovals(): Promise<Approval[]>;
   finishRun(
     id: string,
     result: { status: "succeeded" | "failed"; summary: string; output: string | null },
