@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import type { ChatCardRow } from "@koliseum/core";
+import type { AgentProgress, ChatCardRow, RunStatus } from "@koliseum/core";
 import { RUN_STATUS_LABEL, RunStatusDot } from "./bits.tsx";
 import { confirmChatAction, dismissChatAction, type ActionResult } from "@/app/actions.ts";
 
@@ -87,6 +87,39 @@ function RunResult({ card: { run_status: status, run_summary: summary } }: { car
   );
 }
 
+const PROGRESS: Record<AgentProgress, { says: string; dot: RunStatus }> = {
+  starting: { says: "Starting…", dot: "running" },
+  started: { says: "Started", dot: "running" },
+  running: { says: "Working on it", dot: "running" },
+  succeeded: { says: "Finished", dot: "succeeded" },
+  failed: { says: "Could not finish", dot: "failed" },
+  cancelled: { says: "Stopped early", dot: "cancelled" },
+  stale: { says: "Went quiet. Open the session to see where it stopped.", dot: "stale" },
+  quiet: { says: "Started, but not heard from. Open the session to see why.", dot: "stale" },
+  refused: { says: "Did not start", dot: "failed" },
+  unclear: { says: "It may have started. Look in Claude Code before trying again.", dot: "stale" },
+};
+
+/** The agent a card started: how it is doing, its session and its pull requests. */
+function AgentWork({ card }: { card: ChatCardRow }) {
+  const { says, dot } = PROGRESS[card.agent_progress ?? "starting"];
+  const session = card.session_url ?? (card.agent_progress === "unclear" ? "https://claude.ai/code" : null);
+  return (
+    <span role="status" className="flex gap-2 text-[13px]">
+      <RunStatusDot status={dot} />
+      <span className="min-w-0 text-muted [overflow-wrap:anywhere]">
+        <span className="font-semibold text-ink">{says}</span>
+        {card.agent_error ? <span className="block text-bad">{card.agent_error}</span> : null}
+        {card.run_summary ? <span className="block whitespace-pre-line">{card.run_summary}</span> : null}
+        <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 empty:hidden">
+          {card.prs?.map((pr) => <a key={pr.url} href={pr.url} target="_blank" rel="noreferrer">Pull request {pr.number}</a>)}
+          {session ? <a href={session} target="_blank" rel="noreferrer">Open Claude Code</a> : null}
+        </span>
+      </span>
+    </span>
+  );
+}
+
 function words(card: ChatCardRow) {
   if (card.kind === "task") {
     return {
@@ -101,6 +134,14 @@ function words(card: ChatCardRow) {
       effect: `Confirm runs it once, now.${card.automation_on ? "" : " It is switched off, and stays off."}` +
         (card.notify === "home" ? "" : " It can post to Discord."),
       done: <RunResult card={card} />,
+    };
+  }
+  if (card.kind === "start") {
+    return {
+      heading: "Start an agent",
+      effect: `Confirm starts a Claude Code session on ${card.agent_repo ?? "this project"}, on your Claude plan. ` +
+        "It can open a pull request. It cannot merge or deploy.",
+      done: <AgentWork card={card} />,
     };
   }
   const gate = GATE[card.gate_type ?? "spec"];

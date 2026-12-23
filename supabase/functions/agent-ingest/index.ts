@@ -278,6 +278,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const summary = body["summary"];
   if (typeof summary === "string") row["summary"] = summary;
 
+  // Which cloud session this is, so a run can be matched to the task it was
+  // started for. The prefix differs between who reports it, so it is dropped.
+  const cloudSession = /^(?:cse|session)_([A-Za-z0-9]+)$/.exec(String(body["cloud_session_id"] ?? ""));
+  if (cloudSession) row["cloud_session_id"] = cloudSession[1];
+
   const commits = count(body["commits"]);
   if (commits !== undefined) row["commits"] = commits;
   const pushes = count(body["pushes"]);

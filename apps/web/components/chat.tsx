@@ -28,6 +28,7 @@ import { Markdown } from "./markdown.tsx";
 import type { ShellProject } from "./shell.tsx";
 
 const RECHECK_MS = 2_000;
+const AGENT_RECHECK_MS = 20_000;
 
 const ENDED: Partial<Record<MessageStatus, string>> = {
   cut_off: "Cut off before the end. Send “continue” to pick it up.",
@@ -74,13 +75,14 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
   const canRetry = !busy && last?.role === "assistant" && (last.status === "failed" || last.status === "refused");
 
   // A reply still being written from another tab, or from before a reload, or a
-  // run that a card started.
-  const unfinished = elsewhere || cards.some((c) => c.run_status === "running");
+  // run or an agent that a card started. An agent takes a while, so less often.
+  const recheckMs = elsewhere || cards.some((c) => c.run_status === "running" || c.agent_progress === "starting") ? RECHECK_MS
+    : cards.some((c) => c.agent_progress === "started" || c.agent_progress === "running") ? AGENT_RECHECK_MS : null;
   useEffect(() => {
-    if (!unfinished) return;
-    const timer = setInterval(() => router.refresh(), RECHECK_MS);
+    if (!recheckMs) return;
+    const timer = setInterval(() => router.refresh(), recheckMs);
     return () => clearInterval(timer);
-  }, [unfinished, router]);
+  }, [recheckMs, router]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -382,7 +384,7 @@ function Reply({ message: m, models, source, spec, cards, chatTitle }: {
 }) {
   const tokens = (m.input_tokens ?? 0) + (m.cached_input_tokens ?? 0) + (m.cache_write_tokens ?? 0) + (m.output_tokens ?? 0);
   // A task card is already the way to send this reply on, unless it was put away.
-  const hasTask = cards.some((c) => c.kind === "task" && c.state === "suggested");
+  const hasTask = cards.some((c) => c.kind === "start" || (c.kind === "task" && c.state === "suggested"));
   return (
     <div>
       <Byline

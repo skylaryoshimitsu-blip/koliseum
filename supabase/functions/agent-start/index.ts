@@ -32,7 +32,10 @@ async function startSession(input) {
         "anthropic-beta": "experimental-cc-routine-2026-04-01",
         "content-type": "application/json"
       },
-      body: JSON.stringify({ text: task }),
+      // As a stream, which can be sent only once: given text, Deno sends it again
+      // by itself when a connection it was reusing drops.
+      body: new Blob([JSON.stringify({ text: task })]).stream(),
+      duplex: "half",
       signal: AbortSignal.timeout(input.timeoutMs ?? 3e4)
     });
   } catch {
@@ -62,21 +65,36 @@ Deno.serve(async (req) => {
   }
   const fireUrl = Deno.env.get("AGENT_BUILDER_FIRE_URL")?.trim();
   const token = Deno.env.get("AGENT_BUILDER_TOKEN")?.trim();
-  if (!fireUrl || !token) return json(500, { ok: false, error: "AGENT_BUILDER_FIRE_URL or AGENT_BUILDER_TOKEN is not set" });
   const body = await req.json().catch(() => null);
-  if (typeof body?.task !== "string") return json(400, { ok: false, error: "task is missing" });
-  const result = await startSession({ fireUrl, token, task: body.task });
-  console.log(`agent-start: ${result.ok ? `started ${result.sessionId}` : result.error}`);
+  if (typeof body?.start !== "string") return json(400, { ok: false, error: "start is missing" });
+  const claimed = await rpc(url, serviceKey, "claim_agent_start", { start: body.start });
+  if (!claimed.ok) return json(502, { ok: false, error: `claim_agent_start ${claimed.status}` });
+  const work = await claimed.json();
+  if (!work) return json(409, { ok: false, error: "no such start, or it was already used" });
+  const result = fireUrl && token ? await startSession({ fireUrl, token, task: `Repo: ${work.repo}
+Task: ${work.title}
+
+${work.spec}` }) : { ok: false, mayHaveStarted: false, error: "AGENT_BUILDER_FIRE_URL or AGENT_BUILDER_TOKEN is not set" };
+  console.log(`agent-start: ${body.start} ${result.ok ? `started ${result.sessionId}` : result.error}`);
+  const outcome = result.ok ? { state: "started", session_id: result.sessionId, session_url: result.sessionUrl } : { state: result.mayHaveStarted ? "unclear" : "refused", error: result.error };
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const saved = await rpc(url, serviceKey, "settle_agent_start", { start: body.start, ...outcome }).catch(() => null);
+    if (saved?.ok) break;
+    console.log(`agent-start: ${body.start} not saved, ${saved?.status ?? "no answer"} (${attempt})`);
+  }
   return json(result.ok ? 200 : 502, result);
 });
+function rpc(url, serviceKey, name, args) {
+  return fetch(`${url}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
+    body: JSON.stringify(args)
+  });
+}
 async function secretMatches(url, serviceKey, presented) {
   if (!presented) return false;
   try {
-    const response = await fetch(`${url}/rest/v1/rpc/engine_tick_secret_matches`, {
-      method: "POST",
-      headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ candidate: presented })
-    });
+    const response = await rpc(url, serviceKey, "engine_tick_secret_matches", { candidate: presented });
     return response.ok && await response.json() === true;
   } catch {
     return false;
