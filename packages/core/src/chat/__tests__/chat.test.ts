@@ -10,7 +10,7 @@ const MODEL: ChatModelRow = {
 const TURN: ChatTurn = {
   conversation_id: "c", message_id: "r", model: MODEL,
   provider: { id: "p", label: "Provider", protocol: "openai-chat", base_url: "https://x", secret_name: "X_API_KEY" },
-  history: [{ role: "user", content: "Hi there" }],
+  context: null, history: [{ role: "user", content: "Hi there" }],
 };
 const USAGE = { inputTokens: 1000, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 500 };
 

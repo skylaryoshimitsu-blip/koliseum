@@ -329,7 +329,7 @@ function WaitingOnYou({ approvals, at }: { approvals: ApprovalView[]; at: Date }
 }
 
 function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
-  const { approval, repo, branch } = view;
+  const { approval, repo, branch, project } = view;
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const decide = (decision: "approved" | "rejected") => {
@@ -349,13 +349,13 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
         <span className="ml-auto text-[11px] text-faint">{sinceWords(approval.createdAt, at)}</span>
       </div>
       {approval.detail ? (
-        <p className="mt-1 mb-0 whitespace-pre-line break-words text-[12px] text-muted">{approval.detail}</p>
+        <p className="mt-1 mb-0 max-h-72 overflow-y-auto whitespace-pre-line break-words text-[12px] text-muted">{approval.detail}</p>
       ) : null}
       {repo ? (
         <p className="mt-1 mb-0 text-[11px] text-faint">
           {repo}{branch ? ` · ${branch}` : ""}
         </p>
-      ) : null}
+      ) : project ? <p className="mt-1 mb-0 text-[11px] text-faint">{project}</p> : null}
       <div className="mt-2 flex items-center gap-2">
         <button
           type="button"

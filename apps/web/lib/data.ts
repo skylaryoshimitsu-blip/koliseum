@@ -11,11 +11,11 @@ import {
   type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type DatabaseWarningRow, type ProjectRow,
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
-  type ChatModelRow, type ConversationRow, type MessageRow, type ModelProviderRow,
+  type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageRow, type ModelProviderRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import {
-  CONVERSATIONS_LIMIT, EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
+  EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
   type ApprovalView, type AutomationsData, type ChatData, type HomeData, type ProjectDetail,
 } from "./shapes.ts";
 import type { Connection, Project, SyncState } from "@koliseum/core";
@@ -44,10 +44,10 @@ export async function loadHome(): Promise<HomeData> {
         .select("*")
         .order("started_at", { ascending: false })
         .limit(RUNS_LIMIT),
-      // Pending gates, with the repo/branch of the run that raised each.
+      // Pending gates, with the repo/branch of the run that raised each, or its task's project.
       supabase
         .from("approvals")
-        .select("*, runs(repo, branch)")
+        .select("*, runs(repo, branch), tasks(projects(name))")
         .eq("decision", "pending")
         .order("created_at", { ascending: false }),
       supabase.from("automations").select("id, name"),
@@ -83,13 +83,15 @@ export async function loadHome(): Promise<HomeData> {
     syncStates: (syncStates.data ?? []).map((r) => toSyncState(r as SyncStateRow)),
     runs: (runs.data ?? []).map((r) => toRun(r as RunRow)),
     approvals: (approvals.data ?? []).map((row): ApprovalView => {
-      const { runs: run, ...approvalRow } = row as ApprovalRow & {
+      const { runs: run, tasks: task, ...approvalRow } = row as ApprovalRow & {
         runs: { repo: string | null; branch: string | null } | null;
+        tasks: { projects: { name: string } | null } | null;
       };
       return {
         approval: toApproval(approvalRow as ApprovalRow),
         repo: run?.repo ?? null,
         branch: run?.branch ?? null,
+        project: task?.projects?.name ?? null,
       };
     }),
   };
@@ -175,12 +177,15 @@ export async function loadShell(): Promise<ShellData> {
 }
 
 /** The Chat screen, with one conversation open or none. */
-export async function loadChat(id: string | null): Promise<ChatData> {
+export async function loadChat(id: string | null, filter: ChatFilter): Promise<ChatData> {
   const supabase = await createClient();
-  const [conversations, open, messages, models, providers, spend, settings] = await Promise.all([
-    supabase.from("conversations").select("*").order("updated_at", { ascending: false }).limit(CONVERSATIONS_LIMIT),
+  const [conversations, open, messages, specs, models, providers, spend, settings] = await Promise.all([
+    supabase.rpc("search_chats", { query: filter.query, project: filter.project }),
     id ? supabase.from("conversations").select("*").eq("id", id).maybeSingle() : { data: null },
     id ? supabase.from("messages").select("*").eq("conversation_id", id).order("seq") : { data: [] },
+    id
+      ? supabase.from("chat_specs").select("message_id, decision").eq("conversation_id", id).order("created_at", { ascending: false })
+      : { data: [] },
     supabase.from("chat_models").select("*").order("sort"),
     supabase.from("model_providers").select("*").order("created_at").order("id"),
     supabase.from("chat_spend").select("month_usd").maybeSingle(),
@@ -193,9 +198,11 @@ export async function loadChat(id: string | null): Promise<ChatData> {
   const modelRows = (models.data ?? []) as ChatModelRow[];
   const usable = (modelId: unknown) => modelRows.find((m) => m.enabled && m.id === modelId)?.id;
   return {
-    conversations: (conversations.data ?? []) as ConversationRow[],
+    conversations: (conversations.data ?? []) as ChatListRow[],
+    filter,
     conversation,
     messages: (messages.data ?? []) as MessageRow[],
+    specs: (specs.data ?? []) as ChatSpecRow[],
     models: modelRows,
     providers: (providers.data ?? []) as ModelProviderRow[],
     selectedModel: usable(conversation?.model_id) ?? usable(values["chat_default_model"]) ??
