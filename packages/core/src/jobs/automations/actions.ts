@@ -7,6 +7,7 @@
 
 import type { NotificationFile } from "../../adapters/notifications.ts";
 import type { Automation, Store, TriggerEvent } from "../../types.ts";
+import { databaseCheck } from "./database-check.ts";
 import { morningBrief } from "./morning-brief.ts";
 import { workReport } from "./work-report.ts";
 
@@ -53,6 +54,11 @@ export const AUTOMATION_ACTIONS: Record<string, AutomationAction> = {
     description: "What needs you, deploys, open PRs and sessions in progress",
     channel: "logs",
     run: morningBrief,
+  },
+  "database.check": {
+    description: "New and cleared security and performance warnings",
+    channel: "logs",
+    run: databaseCheck,
   },
 };
 

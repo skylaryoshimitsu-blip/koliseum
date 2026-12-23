@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeHealth, decide } from "../compute-health.ts";
 import { connection, event, FakeStore, resource } from "./fake-store.ts";
-import type { Project } from "../../types.ts";
+import type { DatabaseWarning, Project } from "../../types.ts";
 
 const NOW = new Date("2026-12-22T12:00:00Z");
 
@@ -31,11 +31,10 @@ const ciFailed = event({
   occurredAt: "2026-12-22T10:00:00Z", payload: { repo: "owner/repo", sha: "head1" },
 });
 
-const advisorWarn = event({
-  source: "supabase", type: "advisor.security", severity: "warning",
-  title: "koliseum: RLS disabled in public", externalId: "s1",
-  occurredAt: "2026-12-22T09:00:00Z", payload: {},
-});
+const databaseWarning: DatabaseWarning = {
+  resourceId: "r1", key: "k1", category: "security", severity: "critical",
+  title: "RLS disabled in public", newAt: null, checkedAt: "2026-12-22T09:00:00Z",
+};
 
 describe("computeHealth — the rules in item 8", () => {
   it("is failing when the latest deploy failed", () => {
@@ -88,10 +87,17 @@ describe("computeHealth — the rules in item 8", () => {
     expect(v.health).toBe("failing");
   });
 
-  it("is warning on an open advisor warning", () => {
-    const v = decide([resource()], [advisorWarn], [connection({ status: "ok" })]);
-    expect(v.health).toBe("warning");
-    expect(v.reason).toContain("RLS disabled");
+  it("is warning while a database warning is open", () => {
+    const ok = [connection({ status: "ok" })];
+    expect(decide([resource()], [], ok, [databaseWarning]))
+      .toEqual({ health: "warning", reason: "Database warning: RLS disabled in public" });
+    expect(decide([resource()], [], ok, [databaseWarning, { ...databaseWarning, key: "k2", title: "Other" }]).reason)
+      .toBe("2 database warnings, including RLS disabled in public");
+  });
+
+  it("ignores advisor events, which are never taken back", () => {
+    const old = event({ source: "supabase", type: "advisor.security", severity: "critical" });
+    expect(decide([resource()], [old], [connection({ status: "ok" })]).health).toBe("healthy");
   });
 
   it("is warning when a connection is failing", () => {
@@ -117,7 +123,7 @@ describe("computeHealth — the rules in item 8", () => {
   });
 
   it("prefers failing over warning when both apply", () => {
-    const v = decide([resource()], [deployFailed, advisorWarn], [connection({ status: "failing" })]);
+    const v = decide([resource()], [deployFailed], [connection({ status: "failing" })], [databaseWarning]);
     expect(v.health).toBe("failing");
   });
 

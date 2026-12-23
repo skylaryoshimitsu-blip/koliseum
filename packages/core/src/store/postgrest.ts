@@ -9,17 +9,18 @@
  */
 
 import type {
-  Approval, Automation, Connection, ConnectionStatus, Event, Health, Project, Provider, Resource, Run,
+  Approval, Automation, Connection, ConnectionStatus, DatabaseWarning, Event, Health, Project, Provider,
+  Resource, Run,
   Store, SyncState, Timestamp, TriggerEvent,
 } from "../types.ts";
 import type { FetchLike } from "../adapters/impl/http.ts";
 import {
-  toApproval, toAutomation, toConnection, toEvent, toProject, toResource, toRun,
-  type ApprovalRow, type AutomationRow, type ConnectionRow, type EventRow, type ProjectRow, type ResourceRow,
-  type RunRow, type SyncStateRow,
+  toApproval, toAutomation, toConnection, toDatabaseWarning, toEvent, toProject, toResource, toRun,
+  type ApprovalRow, type AutomationRow, type ConnectionRow, type DatabaseWarningRow, type EventRow, type ProjectRow,
+  type ResourceRow, type RunRow, type SyncStateRow,
 } from "./rows.ts";
 
-/** What computeHealth looks at, besides advisor warnings. */
+/** What computeHealth looks at, besides open database warnings. */
 const HEALTH_EVENT_TYPES = [
   "commit.head", "ci.result",
   "deployment.ready", "deployment.error", "deployment.canceled",
@@ -232,7 +233,7 @@ export class PostgrestStore implements Store {
     if (ids.length === 0) return [];
     const list = ids.map((id) => `"${id}"`).join(",");
     const { rows } = await this.#request<EventRow>(
-      `/events?select=*&resource_id=in.(${list})&or=(type.in.(${HEALTH_EVENT_TYPES.join(",")}),type.like.advisor.*)` +
+      `/events?select=*&resource_id=in.(${list})&type=in.(${HEALTH_EVENT_TYPES.join(",")})` +
         "&or=(payload->>target.is.null,payload->>target.neq.preview)" +
         `&order=occurred_at.desc&limit=${limit}`,
     );
@@ -325,6 +326,42 @@ export class PostgrestStore implements Store {
       `/runs?select=*&claude_session_id=in.(${list})&order=started_at`,
     );
     return rows.map(toRun);
+  }
+
+  async listDatabaseWarnings(resourceId: string): Promise<DatabaseWarning[]> {
+    const { rows } = await this.#request<DatabaseWarningRow>(
+      `/database_warnings?select=*&resource_id=eq.${encodeURIComponent(resourceId)}`,
+    );
+    return rows.map(toDatabaseWarning);
+  }
+
+  async listDatabaseWarningsForProject(projectId: string): Promise<DatabaseWarning[]> {
+    // "critical" sorts before "warning".
+    const { rows } = await this.#request<DatabaseWarningRow>(
+      `/database_warnings?select=*,resources!inner(project_id)&resources.project_id=eq.${encodeURIComponent(projectId)}` +
+        "&resources.archived=is.false&resources.hidden=is.false&order=severity,title",
+    );
+    return rows.map(toDatabaseWarning);
+  }
+
+  async replaceDatabaseWarnings(
+    resourceId: string, warnings: DatabaseWarning[], checkedAt: Timestamp,
+  ): Promise<void> {
+    if (warnings.length > 0) {
+      await this.#request("/database_warnings?on_conflict=resource_id,key", {
+        method: "POST",
+        body: JSON.stringify(warnings.map((w) => ({
+          resource_id: resourceId, key: w.key, category: w.category, severity: w.severity,
+          title: w.title, new_at: w.newAt, checked_at: checkedAt,
+        }))),
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+    }
+    const gone = encodeURIComponent(`(checked_at.is.null,checked_at.lt."${checkedAt}")`);
+    await this.#request(
+      `/database_warnings?resource_id=eq.${encodeURIComponent(resourceId)}&or=${gone}`,
+      { method: "DELETE", prefer: "return=minimal" },
+    );
   }
 
   async finishRun(

@@ -57,18 +57,16 @@ describe("SupabaseAdapter — normal response", () => {
     ]);
   });
 
-  it("turns warnings and errors into events but drops info-level noise", async () => {
+  it("gives two findings of one kind their own keys", async () => {
+    const lint = SB_SECURITY_LINTS.lints[0]!;
     const { fetch } = stubFetch([
-      ["/advisors/security", { body: SB_SECURITY_LINTS }],
+      ["/advisors/security", { body: { lints: [{ ...lint, cache_key: "rls_a" }, { ...lint, cache_key: "rls_b" }, lint] } }],
       ["/advisors/performance", NO_LINTS],
-      ["/v1/projects", { body: [SB_PROJECT] }],
     ]);
-    const sb = new SupabaseAdapter({ token: "t", fetch });
-
-    const events = await sb.collectEvents(RESOURCE);
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: "advisor.security", severity: "critical" });
-    expect(events[0]!.title).toContain("RLS disabled in public");
+    const findings = await new SupabaseAdapter({ token: "t", fetch }).getAdvisors("ref");
+    expect(findings.map((f) => f.key)).toEqual([
+      "security:rls_a", "security:rls_b", `security:${lint.name}:${lint.detail}`,
+    ]);
   });
 
   it("raises an event when a project is not healthy", async () => {
@@ -99,9 +97,8 @@ describe("SupabaseAdapter — empty account", () => {
     await expect(sb.listProjects()).resolves.toEqual([]);
   });
 
-  it("produces no events when a healthy project has no advisor findings", async () => {
+  it("produces no events for a healthy project, and leaves its warnings to the nightly check", async () => {
     const { fetch } = stubFetch([
-      ["/advisors/", NO_LINTS],
       ["/v1/projects", { body: [SB_PROJECT] }],
     ]);
     const sb = new SupabaseAdapter({ token: "t", fetch });

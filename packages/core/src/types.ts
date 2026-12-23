@@ -160,6 +160,20 @@ export interface TriggerEvent extends Event {
   projectId: string | null;
 }
 
+/** A row of `public.database_warnings`: something an advisor warns about now. */
+export interface DatabaseWarning {
+  resourceId: string;
+  /** Supabase's own id for the finding: one table, function or setting. */
+  key: string;
+  category: "security" | "performance";
+  severity: "warning" | "critical";
+  title: string;
+  /** When a check found it as new; null if it was there at the first check. */
+  newAt: Timestamp | null;
+  /** The last check that saw it; null until one has. */
+  checkedAt: Timestamp | null;
+}
+
 /** The kind of gate an approval represents. */
 export type GateType = "spec" | "prod_merge" | "prod_sql";
 /** Where an approval was decided. */
@@ -237,6 +251,13 @@ export interface Store {
   listRunningSessions(): Promise<Run[]>;
   /** Gates the owner has not decided yet, oldest first. */
   listPendingApprovals(): Promise<Approval[]>;
+  listDatabaseWarnings(resourceId: string): Promise<DatabaseWarning[]>;
+  /** Open warnings on a project's databases, critical ones first. */
+  listDatabaseWarningsForProject(projectId: string): Promise<DatabaseWarning[]>;
+  /** Make these a database's open warnings, dropping any not seen `checkedAt`. */
+  replaceDatabaseWarnings(
+    resourceId: string, warnings: DatabaseWarning[], checkedAt: Timestamp,
+  ): Promise<void>;
   finishRun(
     id: string,
     result: { status: "succeeded" | "failed"; summary: string; output: string | null },

@@ -89,6 +89,7 @@ export class SupabaseAdapter implements DatabaseHostAdapter {
       );
       for (const lint of body.lints ?? []) {
         out.push({
+          key: `${kind}:${lint.cache_key ?? `${lint.name}:${lint.detail ?? ""}`}`,
           level: mapLevel(lint.level),
           category: kind,
           title: lint.title,
@@ -115,6 +116,7 @@ export class SupabaseAdapter implements DatabaseHostAdapter {
     }));
   }
 
+  /** Advisor warnings are not events: the nightly database check tracks them. */
   async collectEvents(resource: Resource, signal?: AbortSignal): Promise<Event[]> {
     const events: Event[] = [];
 
@@ -130,21 +132,6 @@ export class SupabaseAdapter implements DatabaseHostAdapter {
         externalId: `supabase:status:${resource.externalId}:${self.status}`,
         occurredAt: new Date().toISOString(),
         payload: { project: resource.name, status: self.status },
-      });
-    }
-
-    const advisors = await this.getAdvisors(resource.externalId, signal);
-    for (const a of advisors) {
-      if (a.level === "info") continue;
-      events.push({
-        source: "supabase",
-        type: `advisor.${a.category}`,
-        severity: a.level === "error" ? "critical" : "warning",
-        title: `${resource.name}: ${a.title}`,
-        url: a.remediationUrl,
-        externalId: `supabase:advisor:${resource.externalId}:${a.category}:${a.title}`,
-        occurredAt: new Date().toISOString(),
-        payload: { project: resource.name, category: a.category, detail: a.detail },
       });
     }
 

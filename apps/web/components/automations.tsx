@@ -15,6 +15,7 @@ import type { AutomationsData } from "@/lib/shapes.ts";
 import { runAutomation, setAutomationEnabled } from "@/app/actions.ts";
 import { RunStatusDot, sinceWords } from "./bits.tsx";
 
+const RECHECK_MS = 3_000;
 const HEADINGS = ["On", "Automation", "Trigger", "Gate", "Last run", "Track record", ""];
 
 export function Automations({ data, now }: { data: AutomationsData; now: string }) {
@@ -35,6 +36,15 @@ export function Automations({ data, now }: { data: AutomationsData; now: string 
       void supabase.removeChannel(channel);
     };
   }, [router]);
+
+  // The live update can be missed while the connection above is still opening,
+  // so a run in progress is also looked up until it has finished.
+  const running = views.some((v) => v.lastRun?.status === "running");
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => router.refresh(), RECHECK_MS);
+    return () => clearInterval(timer);
+  }, [running, router]);
 
   return (
     <div className="flex min-h-screen flex-col gap-5 px-5 py-6 sm:px-8 sm:py-7">

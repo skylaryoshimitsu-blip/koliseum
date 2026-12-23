@@ -7,7 +7,7 @@
  */
 
 import type {
-  Approval, Automation, Connection, ConnectionStatus, Decision, DecidedFrom, Event,
+  Approval, Automation, Connection, ConnectionStatus, DatabaseWarning, Decision, DecidedFrom, Event,
   GateType, Health, Project, Provider, Resource,
   Run, RunStatus, Severity, SyncState,
 } from "../types.ts";
@@ -200,6 +200,21 @@ export const toAutomation = (r: AutomationRow): Automation => ({
   id: r.id, name: r.name, trigger: toTrigger(r), action: r.action,
   gate: r.gate, notify: r.notify, enabled: r.enabled,
   enabledAt: r.enabled_at, probationUntil: r.probation_until,
+});
+
+export interface DatabaseWarningRow {
+  resource_id: string;
+  key: string;
+  category: DatabaseWarning["category"];
+  severity: DatabaseWarning["severity"];
+  title: string;
+  new_at: string | null;
+  checked_at: string | null;
+}
+
+export const toDatabaseWarning = (r: DatabaseWarningRow): DatabaseWarning => ({
+  resourceId: r.resource_id, key: r.key, category: r.category, severity: r.severity,
+  title: r.title, newAt: r.new_at, checkedAt: r.checked_at,
 });
 
 /**

@@ -6,7 +6,7 @@
  *
  * Rules (Task 2, item 8):
  *   failing  — the latest production deploy failed, or default-branch CI failed
- *   warning  — an open advisor warning, or a failing connection
+ *   warning  — an open database warning, or a failing connection
  *   healthy  — otherwise
  *
  * A resource with no project is not this job's business; the caller passes
@@ -15,6 +15,7 @@
 
 import type {
   Connection,
+  DatabaseWarning,
   Event,
   Health,
   Project,
@@ -30,6 +31,8 @@ export interface ComputeHealthInput {
   events: Event[];
   /** The connections those resources belong to. */
   connections: Connection[];
+  /** Open warnings on the project's databases, critical ones first. */
+  warnings?: DatabaseWarning[];
   store?: Store;
   now: Date;
 }
@@ -45,8 +48,8 @@ export interface ComputeHealthResult {
 export async function computeHealth(
   input: ComputeHealthInput,
 ): Promise<ComputeHealthResult> {
-  const { project, resources, events, connections, store } = input;
-  const verdict = decide(resources, events, connections);
+  const { project, resources, events, connections, warnings, store } = input;
+  const verdict = decide(resources, events, connections, warnings);
 
   const changed =
     verdict.health !== project.health || verdict.reason !== project.healthReason;
@@ -73,6 +76,7 @@ export function decide(
   resources: Resource[],
   events: Event[],
   connections: Connection[],
+  warnings: DatabaseWarning[] = [],
 ): { health: Health; reason: string | null } {
   const ids = new Set(resources.map((r) => r.id));
 
@@ -132,12 +136,14 @@ export function decide(
     return { health: "failing", reason: `CI failed: ${ciFailure.title}` };
   }
 
-  const advisorWarning = ordered.find(
-    (e) => e.type.startsWith("advisor.") &&
-      (e.severity === "warning" || e.severity === "critical"),
-  );
-  if (advisorWarning) {
-    return { health: "warning", reason: `Advisor: ${advisorWarning.title}` };
+  const [worst] = warnings;
+  if (worst) {
+    return {
+      health: "warning",
+      reason: warnings.length === 1
+        ? `Database warning: ${worst.title}`
+        : `${warnings.length} database warnings, including ${worst.title}`,
+    };
   }
 
   const broken = connections.filter(

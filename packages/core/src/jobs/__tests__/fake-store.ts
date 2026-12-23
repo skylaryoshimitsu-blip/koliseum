@@ -1,7 +1,7 @@
 /** An in-memory Store, so the jobs can be tested without a database. */
 
 import type {
-  Approval, Automation, Connection, Event, Health, Project, Resource, Run, Store, SyncState, TriggerEvent,
+  Approval, Automation, Connection, DatabaseWarning, Event, Health, Project, Resource, Run, Store, SyncState, TriggerEvent,
 } from "../../types.ts";
 
 export class FakeStore implements Store {
@@ -127,6 +127,15 @@ export class FakeStore implements Store {
     const ended = this.sessionRuns.filter((r) => r.finishedAt !== null && r.finishedAt >= since)
       .map((r) => r.claudeSessionId);
     return this.sessionRuns.filter((r) => ended.includes(r.claudeSessionId));
+  }
+  warnings: DatabaseWarning[] = [];
+  async listDatabaseWarnings(resourceId: string) { return this.warnings.filter((w) => w.resourceId === resourceId); }
+  async listDatabaseWarningsForProject(projectId: string) {
+    const own = this.resources.filter((r) => r.projectId === projectId).map((r) => r.id);
+    return this.warnings.filter((w) => own.includes(w.resourceId));
+  }
+  async replaceDatabaseWarnings(resourceId: string, warnings: DatabaseWarning[]) {
+    this.warnings = [...this.warnings.filter((w) => w.resourceId !== resourceId), ...warnings];
   }
   approvals: Approval[] = [];
   async listPendingApprovals() { return this.approvals; }

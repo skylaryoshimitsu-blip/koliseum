@@ -7,8 +7,9 @@
  */
 
 import {
-  automationViews, toApproval, toAutomation, toConnection, toProject, toResource, toRun, toStoredEvent, toSyncState,
-  type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type ProjectRow, type ResourceRow,
+  automationViews, NEW_WARNING_DAYS, toApproval, toAutomation, toConnection, toDatabaseWarning, toProject, toResource, toRun, toStoredEvent, toSyncState,
+  type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type DatabaseWarningRow, type ProjectRow,
+  type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
@@ -25,7 +26,7 @@ export type { HomeData, ProjectDetail } from "./shapes.ts";
 export async function loadHome(): Promise<HomeData> {
   const supabase = await createClient();
 
-  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs] =
+  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs, warnings] =
     await Promise.all([
       supabase.from("projects").select("*"),
       supabase.from("resources").select("*").eq("archived", false),
@@ -56,6 +57,8 @@ export async function loadHome(): Promise<HomeData> {
         .eq("status", "succeeded")
         .order("started_at", { ascending: false })
         .limit(1),
+      supabase.from("database_warnings").select("*")
+        .gte("new_at", new Date(Date.now() - NEW_WARNING_DAYS * 86_400_000).toISOString()),
     ]);
 
   const settingsMap: Record<string, unknown> = {};
@@ -67,6 +70,7 @@ export async function loadHome(): Promise<HomeData> {
 
   return {
     brief: brief?.output ? { output: brief.output, at: brief.started_at } : null,
+    warnings: (warnings.data ?? []).map((r) => toDatabaseWarning(r as DatabaseWarningRow)),
     automationNames: Object.fromEntries(
       ((automations.data ?? []) as { id: string; name: string }[]).map((a) => [a.id, a.name]),
     ),

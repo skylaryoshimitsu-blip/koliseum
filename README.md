@@ -152,6 +152,11 @@ The morning brief reads open pull requests live from GitHub, read-only, because 
 stored event only says a pull request was open when last seen. Home shows the
 latest brief from its run's `output`.
 
+The nightly database check reads Supabase's advisors, read-only, and keeps what is
+open in `database_warnings`: one row per table, function or setting, deleted once
+cleared. Project health reads those rows, and Home shows the ones found as new in
+the last seven days. The first check of a database only records what is there.
+
 To add one: write the job, then add its row in a migration, switched off. The
 owner switches it on from the Automations screen, which starts its two weeks of
 probation. Channel webhook addresses live in Vault as `discord_logs_webhook` and
