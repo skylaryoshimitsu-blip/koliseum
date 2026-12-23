@@ -1,0 +1,69 @@
+/**
+ * Starts one Claude Code session through a scheduled task's API trigger.
+ *
+ * One request, never repeated: the endpoint has no way to recognise a repeat, so
+ * trying again could start a second session. When no answer comes back the result
+ * says so, because the session may have started all the same.
+ */
+
+export interface StartSessionInput {
+  /** The scheduled task's own address, from its API trigger. */
+  fireUrl: string;
+  token: string;
+  /** What the session should do. The scheduled task's saved instructions refer to it. */
+  task: string;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+}
+
+export type StartSessionResult =
+  | { ok: true; sessionId: string; sessionUrl: string }
+  | { ok: false; error: string; mayHaveStarted: boolean };
+
+const MAX_TASK = 65_536;
+const FIRE_URL = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_]+\/fire$/;
+
+export async function startSession(input: StartSessionInput): Promise<StartSessionResult> {
+  const task = input.task.trim();
+  if (!task) return failed("the task is empty");
+  if (task.length > MAX_TASK) return failed(`the task is over ${MAX_TASK} characters`);
+  // The token goes to this address, so it must be Anthropic's and nobody else's.
+  if (!FIRE_URL.test(input.fireUrl)) return failed("the saved address is not a Claude Code fire URL");
+
+  const send = input.fetch ?? fetch;
+  let response: Response;
+  try {
+    response = await send(input.fireUrl, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        authorization: `Bearer ${input.token}`,
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": "experimental-cc-routine-2026-04-01",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ text: task }),
+      signal: AbortSignal.timeout(input.timeoutMs ?? 30_000),
+    });
+  } catch {
+    return failed("no answer from Claude Code", true);
+  }
+
+  const body = (await response.json().catch(() => null)) as {
+    claude_code_session_id?: unknown;
+    claude_code_session_url?: unknown;
+    error?: { type?: unknown; message?: unknown };
+  } | null;
+
+  if (!response.ok) {
+    const reason = [body?.error?.type, body?.error?.message].filter((x) => typeof x === "string").join(": ");
+    return failed(`Claude Code answered ${response.status}${reason ? ` ${reason}` : ""}`, response.status >= 500);
+  }
+  const { claude_code_session_id: id, claude_code_session_url: url } = body ?? {};
+  if (typeof id !== "string" || typeof url !== "string") return failed("Claude Code's answer had no session in it", true);
+  return { ok: true, sessionId: id, sessionUrl: url };
+}
+
+function failed(error: string, mayHaveStarted = false): StartSessionResult {
+  return { ok: false, error, mayHaveStarted };
+}

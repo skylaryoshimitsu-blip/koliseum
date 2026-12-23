@@ -1,0 +1,56 @@
+import { describe, expect, it, vi } from "vitest";
+import { startSession } from "../start-session.ts";
+
+const FIRE_URL = "https://api.anthropic.com/v1/claude_code/routines/trig_abc/fire";
+const started = { type: "routine_fire", claude_code_session_id: "session_1", claude_code_session_url: "https://claude.ai/code/session_1" };
+
+function run(answer: () => Promise<Response>, over: Partial<Parameters<typeof startSession>[0]> = {}) {
+  const fetch = vi.fn(answer);
+  return { fetch, result: startSession({ fireUrl: FIRE_URL, token: "token-value", task: " Do it ", fetch: fetch as never, ...over }) };
+}
+const json = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
+
+describe("startSession", () => {
+  it("sends the task once and returns the session", async () => {
+    const { fetch, result } = run(json(200, started));
+    expect(await result).toEqual({ ok: true, sessionId: "session_1", sessionUrl: started.claude_code_session_url });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(FIRE_URL);
+    expect(JSON.parse(init.body as string)).toEqual({ text: "Do it" });
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer token-value");
+  });
+
+  it.each([
+    "https://example.com/v1/claude_code/routines/trig_abc/fire",
+    "http://api.anthropic.com/v1/claude_code/routines/trig_abc/fire",
+    "https://api.anthropic.com.example.com/v1/claude_code/routines/trig_abc/fire",
+    "https://api.anthropic.com/v1/messages",
+  ])("never sends the token to %s", async (fireUrl) => {
+    const { fetch, result } = run(json(200, started), { fireUrl });
+    expect(await result).toMatchObject({ ok: false, mayHaveStarted: false });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty or oversized task", async () => {
+    for (const task of ["  ", "x".repeat(65_537)]) {
+      const { fetch, result } = run(json(200, started), { task });
+      expect(await result).toMatchObject({ ok: false, mayHaveStarted: false });
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  });
+
+  it("passes on the reason for a refusal", async () => {
+    const { fetch, result } = run(json(401, { error: { type: "authentication_error", message: "bad token" } }));
+    expect(await result).toEqual({ ok: false, mayHaveStarted: false, error: "Claude Code answered 401 authentication_error: bad token" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not try again when it can't tell whether a session started", async () => {
+    for (const answer of [json(503, {}), json(200, {}), async () => { throw new Error("timeout"); }]) {
+      const { fetch, result } = run(answer);
+      expect(await result).toMatchObject({ ok: false, mayHaveStarted: true });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  });
+});

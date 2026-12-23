@@ -201,6 +201,17 @@ only its text goes to `import_chats`; `read-export.ts` knows both formats. A cha
 is kept once, by the provider's own id. Search has no index: it took about half a
 second over 48,000 messages, and an index would be larger than the text itself.
 
+### Starting an agent (pilot)
+
+`agent-start` starts one Claude Code session in Anthropic's cloud, through the API
+trigger of the scheduled task "Koliseum builder: own projects". It needs the same
+`x-engine-secret` as `engine-tick` and two function secrets, `AGENT_BUILDER_FIRE_URL`
+and `AGENT_BUILDER_TOKEN`. Nothing calls it on its own. It never repeats a request,
+because a repeat would start a second session.
+
+The scheduled task has only agent-kit attached: a session that starts with several
+repos loads no hooks, so it would not be logged. It adds the task's repo itself.
+
 ## Working rules
 
 - **Never force-push.** Not `--force`, not `--force-with-lease`, in any spelling.
