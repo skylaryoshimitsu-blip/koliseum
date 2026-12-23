@@ -16,5 +16,8 @@
   "devDependencies": {
     "typescript": "^5",
     "vitest": "^3"
+  },
+  "dependencies": {
+    "pdf-lib": "1.17.1"
   }
 }

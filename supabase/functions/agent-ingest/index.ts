@@ -285,6 +285,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const costUsd = Number(body["cost_usd"]);
   if (Number.isFinite(costUsd) && costUsd >= 0) row["cost_usd"] = costUsd;
 
+  const agentSeconds = count(body["agent_seconds"]);
+  if (agentSeconds !== undefined) row["agent_seconds"] = agentSeconds;
+  const handsOnSeconds = count(body["hands_on_seconds"]);
+  if (handsOnSeconds !== undefined) row["hands_on_seconds"] = handsOnSeconds;
+
   if (Array.isArray(body["prs"])) row["prs"] = body["prs"];
 
   if (action === "open") {

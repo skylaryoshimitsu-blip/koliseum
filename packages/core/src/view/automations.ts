@@ -33,6 +33,7 @@ const GATE_LABEL: Record<Automation["gate"], string> = {
 const EVENT_LABEL: Record<string, string> = {
   "deployment.error": "Vercel deploy failed",
   "pull_request.merged": "PR merged",
+  "run.finished": "Agent session finished",
 };
 
 export function describeTrigger(trigger: AutomationTrigger): string {

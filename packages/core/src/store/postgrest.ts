@@ -302,6 +302,19 @@ export class PostgrestStore implements Store {
     return rows[0] ? toRun(rows[0]) : null;
   }
 
+  async listFinishedSessions(since: Timestamp): Promise<Run[]> {
+    const { rows: ended } = await this.#request<{ claude_session_id: string }>(
+      `/runs?select=claude_session_id&kind=eq.agent_session&finished_at=gte.${encodeURIComponent(since)}`,
+    );
+    const ids = [...new Set(ended.map((r) => r.claude_session_id))];
+    if (ids.length === 0) return [];
+    const list = ids.map((id) => encodeURIComponent(`"${id}"`)).join(",");
+    const { rows } = await this.#request<RunRow>(
+      `/runs?select=*&claude_session_id=in.(${list})&order=started_at`,
+    );
+    return rows.map(toRun);
+  }
+
   async finishRun(
     id: string,
     result: { status: "succeeded" | "failed"; summary: string; output: string | null },

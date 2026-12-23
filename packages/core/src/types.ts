@@ -123,6 +123,9 @@ export interface Run {
   /** The full text an automation produced. */
   output: string | null;
   costUsd: number | null;
+  /** Measured by agent-kit over the whole session, every repo included. */
+  agentSeconds: number | null;
+  handsOnSeconds: number | null;
   startedAt: Timestamp;
   finishedAt: Timestamp | null;
   /** The last time the session reported in. */
@@ -228,6 +231,8 @@ export interface Store {
     automationId: string, triggerKey: string, projectId: string | null,
   ): Promise<Run | null>;
   getRun(id: string): Promise<Run | null>;
+  /** Every run of each agent session that had a run finish since `since`. */
+  listFinishedSessions(since: Timestamp): Promise<Run[]>;
   finishRun(
     id: string,
     result: { status: "succeeded" | "failed"; summary: string; output: string | null },

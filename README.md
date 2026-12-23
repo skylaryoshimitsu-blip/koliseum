@@ -143,6 +143,11 @@ Run now. The engine runs whatever is due after each sync, and `webhook-in` does
 the same after storing an event. Every execution is a row in `runs`, unique per
 trigger, so the same event or scheduled time never runs twice.
 
+The type `run.finished` is the exception: it is read from `runs`, ten minutes
+after the last run of an agent session closes. The session work report uses it.
+Each session gets one report, plus one per client project it worked on, and a
+client's report only holds what happened in that client's repos.
+
 To add one: write the job, then add its row in a migration, switched off. The
 owner switches it on from the Automations screen, which starts its two weeks of
 probation. Channel webhook addresses live in Vault as `discord_logs_webhook` and

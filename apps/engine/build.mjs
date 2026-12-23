@@ -43,8 +43,8 @@ async function bundle(source, name) {
     format: "esm",
     platform: "neutral",
     target: "es2022",
-    // Deno supplies these; they are globals, not imports.
-    external: [],
+    // Resolved by Deno through the function's own deno.json.
+    external: ["pdf-lib"],
     banner: { js: banner },
     legalComments: "none",
     logLevel: "info",
