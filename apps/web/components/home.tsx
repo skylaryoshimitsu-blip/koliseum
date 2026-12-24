@@ -250,7 +250,7 @@ function SignOut({ email }: { email: string | null }) {
       ) : null}
       <button
         type="submit"
-        className="rounded-[10px] border border-line-strong bg-transparent px-3 py-2.5 text-[13px] text-muted"
+        className="whitespace-nowrap rounded-[10px] border border-line-strong bg-transparent px-3 py-2.5 text-[13px] text-muted"
       >
         Sign out
       </button>
