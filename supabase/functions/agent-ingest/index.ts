@@ -204,6 +204,28 @@ async function readStopStatus(
   return json(200, { ok: true, action: "stop_status", stop: await found.json() });
 }
 
+/**
+ * The repo a session was started from Koliseum to work in, and whether its run
+ * there has work on it. Null for any other session, or when it can't be read.
+ */
+async function startedFor(
+  url: string,
+  serviceKey: string,
+  cloud: string,
+  session: string,
+): Promise<{ repo: string; worked: boolean } | null> {
+  try {
+    const found = await fetch(`${url}/rest/v1/rpc/agent_session_repo`, {
+      method: "POST",
+      headers: restHeaders(serviceKey),
+      body: JSON.stringify({ cloud, session }),
+    });
+    return found.ok ? await found.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The project a repo is grouped into, or null when it isn't (or can't be read). */
 async function projectForRepo(
   url: string,
@@ -281,9 +303,31 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (action === "stop_status") return await readStopStatus(url, serviceKey, body);
 
   const sessionId = String(body["session_id"] ?? "").trim();
-  const repo = String(body["repo"] ?? "").trim();
+  let repo = String(body["repo"] ?? "").trim();
   if (sessionId.length === 0 || repo.length === 0) {
     return json(400, { ok: false, error: "session_id and repo are required" });
+  }
+
+  // Which cloud session this is, so a run can be matched to the task it was
+  // started for.
+  const cloudSession = cloudSessionOf(body);
+
+  // A session started from Koliseum begins in agent-kit and adds its task's repo.
+  // With no work of its own, the first repo's post is about the task, so it is
+  // filed there: one session, one line, in the right project. Once the task's repo
+  // has work on its run, that run is posted too and says more; only the cost,
+  // which comes with the first repo, is still taken from here.
+  let noteOnly = false;
+  const idle = !count(body["commits"]) && !count(body["pushes"]) &&
+    !(Array.isArray(body["prs"]) && body["prs"].length > 0);
+  if (cloudSession && idle) {
+    const task = await startedFor(url, serviceKey, cloudSession, sessionId);
+    if (task && task.repo !== repo) {
+      const kept = task.worked ? ["cost_usd"] : ["cost_usd", "status", "summary", "agent_seconds", "hands_on_seconds"];
+      body = Object.fromEntries(Object.entries(body).filter(([key]) => kept.includes(key)));
+      repo = task.repo;
+      noteOnly = task.worked;
+    }
   }
 
   // Build only the columns this post carries. Omitted columns are left as they
@@ -305,9 +349,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const summary = body["summary"];
   if (typeof summary === "string") row["summary"] = summary;
 
-  // Which cloud session this is, so a run can be matched to the task it was
-  // started for.
-  const cloudSession = cloudSessionOf(body);
   if (cloudSession) row["cloud_session_id"] = cloudSession;
 
   const commits = count(body["commits"]);
@@ -324,12 +365,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   if (Array.isArray(body["prs"])) row["prs"] = body["prs"];
 
-  if (action === "open") {
+  if (action === "open" && !noteOnly) {
     row["status"] = "running";
     row["finished_at"] = null;
   }
 
-  if (action === "close") {
+  if (action === "close" && !noteOnly) {
     row["finished_at"] = new Date().toISOString();
     const status = String(body["status"] ?? "succeeded");
     row["status"] = STATUSES.has(status) ? status : "succeeded";

@@ -505,10 +505,12 @@ Deno.serve(async (req) => {
     console.log(`pull-request: ${merging ? "begin_merge" : "task_pull"} ${allowed.status} ${code ?? ""}`);
     return refuse(500, "That did not go through. Try again.");
   }
-  const { repo, number, id } = await allowed.json();
+  const { repo, number, client, merges, id } = await allowed.json();
   if (!merging) {
     try {
-      return json(200, await readPull(repo, number, deps));
+      const pull = await readPull(repo, number, deps);
+      const theirs = pull.state === "open" && !merges ? { waiting: null, blocked: "The client's team merges it, on GitHub." } : {};
+      return json(200, { ...pull, ...theirs, client });
     } catch (error) {
       console.log(`pull-request: reading ${repo}#${number}: ${error instanceof Error ? error.message : "failed"}`);
       return refuse(502, "GitHub could not be read. Try again.");

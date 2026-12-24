@@ -114,7 +114,7 @@ function words(card: ChatCardRow, spec: ChatSpecRow | undefined, task: TaskAgent
   if (card.kind === "start") {
     return {
       heading: "Start an agent",
-      effect: `Confirm ${startEffect(card.agent_repo)}`,
+      effect: `Confirm ${startEffect(card.agent_repo, card.client)}`,
       done: <AgentWork work={card} task={card.approval_id} />,
     };
   }
