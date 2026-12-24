@@ -125,6 +125,33 @@ export async function requestChanges(approvalId: string, url: string, changes: s
   return { ok: true };
 }
 
+/** Makes an agent, or changes the one given. */
+export async function saveAgent(agentId: string | null, name: string, job: string, project: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("save_agent", { name, job, project, agent: agentId });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/agents");
+  return { ok: true };
+}
+
+export async function setAgentPaused(agentId: string, paused: boolean): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_agent_paused", { agent: agentId, paused });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/agents");
+  return { ok: true };
+}
+
+/** Gives an agent its job now: makes the task, approved, and starts the session. */
+export async function runAgent(agentId: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("run_agent", { agent: agentId });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/");
+  revalidatePath("/agents");
+  return { ok: true };
+}
+
 /** Puts a card away without doing anything. */
 export async function dismissChatAction(cardId: string): Promise<ActionResult> {
   const supabase = await createClient();
