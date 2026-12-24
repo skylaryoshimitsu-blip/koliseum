@@ -261,9 +261,13 @@ one of its pull requests is merged.
 The scheduled tasks have only agent-kit attached: a session that starts with several
 repos loads no hooks, so it would not be logged. It adds the task's repo itself. What it
 reports from agent-kit without having worked there, `agent-ingest` files under the task's
-repo, so one session is one run.
+repo, so one session is one run. GitHub accepts a repo name in any letter case, so
+`agent-ingest` records the name GitHub uses.
 
 ### A client's projects
+
+**Not set up yet:** no client's repo is on the lists, and the environment and scheduled
+task below don't exist. Set them up before adding the first one.
 
 Their agents run in an environment of their own, "Koliseum clients". It holds none of the
 owner's keys or connectors, and its network is limited. The one secret it needs, for

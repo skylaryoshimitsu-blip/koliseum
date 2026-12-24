@@ -114,8 +114,9 @@ async function createGate(
   // Find the run to attach to: newest running run for this repo.
   let runId: string | null = null;
   if (repo.length > 0) {
+    const { name } = await knownRepo(url, serviceKey, repo);
     const q = new URLSearchParams({
-      repo: `eq.${repo}`,
+      repo: `eq.${name}`,
       status: "eq.running",
       select: "id",
       order: "started_at.desc",
@@ -226,28 +227,33 @@ async function startedFor(
   }
 }
 
-/** The project a repo is grouped into, or null when it isn't (or can't be read). */
-async function projectForRepo(
+/**
+ * A repo's name as GitHub spells it, and the project it is grouped into. Sessions
+ * can report it in other letter case (GitHub accepts any), which would otherwise
+ * make a second run. A repo Koliseum doesn't know keeps the name it came with.
+ */
+async function knownRepo(
   url: string,
   serviceKey: string,
   repo: string,
-): Promise<string | null> {
+): Promise<{ name: string; project_id: string | null }> {
+  const unknown = { name: repo, project_id: null };
   const q = new URLSearchParams({
     provider: "eq.github",
-    name: `eq.${repo}`,
-    project_id: "not.is.null",
-    select: "project_id",
-    limit: "1",
+    name: `ilike.${repo}`,
+    select: "name,project_id",
+    order: "project_id.asc.nullslast",
   });
   try {
     const found = await fetch(`${url}/rest/v1/resources?${q.toString()}`, {
       headers: restHeaders(serviceKey),
     });
-    if (!found.ok) return null;
-    const rows = (await found.json()) as Array<{ project_id: string }>;
-    return rows[0]?.project_id ?? null;
+    if (!found.ok) return unknown;
+    const rows = (await found.json()) as Array<{ name: string; project_id: string | null }>;
+    // ilike reads "_" as any character, so the match is settled here.
+    return rows.find((r) => r.name.toLowerCase() === repo.toLowerCase()) ?? unknown;
   } catch {
-    return null;
+    return unknown;
   }
 }
 
@@ -308,6 +314,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json(400, { ok: false, error: "session_id and repo are required" });
   }
 
+  let known = await knownRepo(url, serviceKey, repo);
+  repo = known.name;
+
   // Which cloud session this is, so a run can be matched to the task it was
   // started for.
   const cloudSession = cloudSessionOf(body);
@@ -325,7 +334,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (task && task.repo !== repo) {
       const kept = task.worked ? ["cost_usd"] : ["cost_usd", "status", "summary", "agent_seconds", "hands_on_seconds"];
       body = Object.fromEntries(Object.entries(body).filter(([key]) => kept.includes(key)));
-      repo = task.repo;
+      known = await knownRepo(url, serviceKey, task.repo);
+      repo = known.name;
       noteOnly = task.worked;
     }
   }
@@ -339,8 +349,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     source: "agent-kit",
     last_seen_at: new Date().toISOString(),
   };
-  const projectId = await projectForRepo(url, serviceKey, repo);
-  if (projectId !== null) row["project_id"] = projectId;
+  if (known.project_id !== null) row["project_id"] = known.project_id;
 
   const branch = body["branch"];
   if (typeof branch === "string" && branch.length > 0) row["branch"] = branch;

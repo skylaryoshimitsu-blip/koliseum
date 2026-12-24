@@ -59,7 +59,7 @@ The chat model gets tools that act on Koliseum itself, through the model-provide
 
 **Status: in progress.** Step 1 (all DRSCC repos visible) is live. Step 2 (a page
 per task with a Merge button) is live. Step 3 (Stop and Ask for changes) is live. Step 4 (agents on client
-projects) is built. Next: agent lessons on Home, then the exit test.
+projects) is live, but no client uses it yet; it needs the one-time setup in the README first. Next: agent lessons on Home, then the exit test.
 
 
 Start Claude Code tasks from the dashboard, from spec to merge with gates.
