@@ -77,6 +77,7 @@ tests without touching the network or really waiting out a rate limit.
 | GitHub | GET | `/repos/{repo}/actions/runs?head_sha={sha}&per_page=10` |
 | GitHub | GET | `/repos/{repo}/commits/{sha}/status` |
 | GitHub | GET | `/repos/{repo}/pulls/{number}` |
+| GitHub | GET | `/repos/skylaryoshimitsu-blip/agent-kit/pulls/{number}/files?per_page=100` (`lessons` only) |
 | GitHub | **PUT** | `/repos/{repo}/pulls/{number}/merge` (`pull-request` and `lessons` only, on Golden's confirm) |
 | GitHub | **PATCH** | `/repos/skylaryoshimitsu-blip/agent-kit/pulls/{number}` (`lessons` only, to close a lesson Golden rejects) |
 | Vercel | GET | `/v2/user` |
