@@ -77,7 +77,8 @@ tests without touching the network or really waiting out a rate limit.
 | GitHub | GET | `/repos/{repo}/actions/runs?head_sha={sha}&per_page=10` |
 | GitHub | GET | `/repos/{repo}/commits/{sha}/status` |
 | GitHub | GET | `/repos/{repo}/pulls/{number}` |
-| GitHub | **PUT** | `/repos/{repo}/pulls/{number}/merge` (`pull-request` only, on Golden's confirm) |
+| GitHub | **PUT** | `/repos/{repo}/pulls/{number}/merge` (`pull-request` and `lessons` only, on Golden's confirm) |
+| GitHub | **PATCH** | `/repos/skylaryoshimitsu-blip/agent-kit/pulls/{number}` (`lessons` only, to close a lesson Golden rejects) |
 | Vercel | GET | `/v2/user` |
 | Vercel | GET | `/v10/projects?limit=100[&from=N][&teamId=…]` |
 | Vercel | GET | `/v7/deployments?projectId={id}&limit=N[&target=…][&teamId=…]` |
@@ -295,9 +296,10 @@ those and `taskText` together. While an agent works on a task, nothing on it can
 ### Merging a pull request
 
 Each task has a page, `/tasks/{approval id}`: the spec, the agent, and its pull
-requests with their checks and preview. Merge is **the only thing Koliseum writes to
-GitHub**. `pull-request` does it, with `GITHUB_TOKEN_MERGE`, a token used for that one
-request; everything it reads, it reads with `GITHUB_TOKEN_OWN`.
+requests with their checks and preview. Merging, and deciding on a lesson (below), are
+**the only things Koliseum writes to GitHub**. `pull-request` merges, with
+`GITHUB_TOKEN_MERGE`, a token used for that one request; everything it reads, it reads
+with `GITHUB_TOKEN_OWN`.
 
 Only Golden can merge, because the function hands the caller's own sign-in to
 `begin_merge`, which wants the owner with the second factor. The service key does not
@@ -311,6 +313,22 @@ GitHub itself is the way around that. Each attempt is a row in `merges`.
 Vercel's check on a commit links to its deployment, which is where the preview address
 and, on the merged commit, "live" come from. Merging deploys what Vercel deploys: a
 migration or an Edge Function in the same pull request still has to be applied.
+
+### Lessons from agents
+
+Agents suggest lessons from their work, and follow one only once Golden approves it. Each
+is a pull request on agent-kit that adds one file (`hooks/lessons.sh propose` there). The
+scheduled task's saved instructions tell an agent when to suggest one.
+
+Home lists them through the `lessons` function, straight from GitHub. Approve merges the
+pull request and Reject closes it, with `GITHUB_TOKEN_MERGE`, which for closing also needs
+the Pull requests permission. `begin_lesson` wants the owner with the second factor, so an
+agent cannot approve its own. Each decision is a row in `lesson_decisions`.
+
+**Only a pull request that adds one lesson file, and nothing else, can be approved here**,
+and only as it was shown: agent-kit's rules and hooks run in every session. agent-kit is
+public, so pull requests from copies of it are ignored, and a lesson names its session only
+by a fingerprint, which `lesson_sources` turns back into the task and project.
 
 ## Working rules
 

@@ -24,6 +24,7 @@ import {
   HealthDot, Panel, Placeholder, PROVIDER_LABEL, RunList, SeverityDot,
   clockWords, sinceWords,
 } from "./bits.tsx";
+import { Lessons } from "./lessons.tsx";
 import { UnassignedTray } from "./unassigned-tray.tsx";
 
 const TIME_ZONE = "Asia/Manila";
@@ -115,6 +116,7 @@ export function Home({ data, now, email }: {
         <>
           {alerts.length > 0 ? <NewWarnings alerts={alerts} at={at} /> : null}
           {data.brief ? <MorningBrief brief={data.brief} at={at} /> : null}
+          <Lessons changed={data.events.find((e) => e.type.startsWith("pull_request."))?.id ?? null} />
 
           {groups.length > 0 ? (
             <UnassignedTray

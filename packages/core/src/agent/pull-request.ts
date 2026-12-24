@@ -1,6 +1,5 @@
 /**
- * A pull request as its task page shows it, and the one place Koliseum writes
- * to GitHub: merging it when the owner confirms.
+ * A pull request as its task page shows it, and merging it when the owner confirms.
  *
  * Reading and merging use different tokens. Only mergePull is given the one
  * that can write.
@@ -10,8 +9,8 @@ import { GitHubAdapter } from "../adapters/impl/github.ts";
 import { HttpClient } from "../adapters/impl/http.ts";
 import type { CheckConclusion, CheckSummary } from "../adapters/code-hosting.ts";
 
-const API = "https://api.github.com";
-const HEADERS = {
+export const API = "https://api.github.com";
+export const HEADERS = {
   accept: "application/vnd.github+json",
   "x-github-api-version": "2022-11-28",
   "user-agent": "koliseum-engine",
