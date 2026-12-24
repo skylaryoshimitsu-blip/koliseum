@@ -2,6 +2,7 @@
 
 /** The Agents screen: a standing job for each agent, which Run now gives to a Claude Code session. */
 
+import Link from "next/link";
 import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { AgentsData, AgentView } from "@/lib/shapes.ts";
@@ -10,6 +11,16 @@ import { isBusy, progressOf, startEffect, TaskAgent, useAgentRecheck } from "./a
 import { Panel, QUIET, sinceWords, SOLID } from "./bits.tsx";
 
 const FIELD = "rounded-[8px] border border-line-strong bg-field px-3 py-2 text-[14px] text-ink";
+
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const hourWords = (hour: number) => `${hour % 12 || 12}:00 ${hour < 12 ? "AM" : "PM"}`;
+const NEXT = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric" });
+
+function scheduleWords({ schedule_day: day, schedule_hour: hour, next_run_at: next, paused }: AgentView): string {
+  if (hour === null) return "Runs only when you press Run now";
+  return `Every ${day === null ? "day" : DAYS[day]} at ${hourWords(hour)}, Manila time` +
+    (paused || !next ? "" : `. Next: ${NEXT.format(new Date(next))}`);
+}
 
 /** A job to start from. */
 const MAINTENANCE = `Find the most useful small fix this project needs, and make it.
@@ -28,7 +39,7 @@ export function Agents({ data, now }: { data: AgentsData; now: string }) {
       <header className="flex flex-wrap items-start gap-3">
         <div>
           <h1 className="m-0 text-[26px] font-bold tracking-[-0.01em]">Agents</h1>
-          <p className="mt-1 mb-0 text-[13px] text-muted">Each has one job it can do again and again. Nothing runs until you press Run now.</p>
+          <p className="mt-1 mb-0 text-[13px] text-muted">Each has one job, run by you or on a schedule. Nothing starts without your tap.</p>
         </div>
         {adding ? null : <button type="button" onClick={() => setAdding(true)} className={`${SOLID} sm:ml-auto`}>New agent</button>}
       </header>
@@ -63,13 +74,16 @@ function Agent({ agent, projects, at }: { agent: AgentView; projects: AgentsData
   }
   return (
     <Panel title={agent.name} action={agent.paused ? <span className="text-[12px] text-warn">Paused</span> : null}>
-      <p className="m-0 text-[12px] text-faint">{agent.project}</p>
+      <p className="m-0 text-[12px] text-faint">{agent.project} · {scheduleWords(agent)}</p>
       <p className="mt-2 mb-0 line-clamp-3 text-[13px] text-muted [overflow-wrap:anywhere]">{agent.job}</p>
       {agent.last ? (
         <div className="mt-3 border-t border-line pt-3">
           <p className="mt-0 mb-1.5 text-[12px] text-faint">Last job · {sinceWords(agent.last.changed_at, at)}</p>
           <TaskAgent task={agent.last} />
         </div>
+      ) : null}
+      {agent.waiting_approval_id ? (
+        <p className="mt-3 mb-0 text-[13px]">Its next job is waiting for you. <Link href="/#waiting" className="font-semibold">Decide on Home</Link></p>
       ) : null}
       {step === "confirm" ? (
         <div className="mt-3 flex flex-col gap-2 text-[13px]">
@@ -81,7 +95,7 @@ function Agent({ agent, projects, at }: { agent: AgentView; projects: AgentsData
         </div>
       ) : (
         <div className="mt-3 flex flex-wrap gap-2">
-          {agent.paused || working || !repo ? null
+          {agent.paused || working || !repo || agent.waiting_approval_id ? null
             : <button type="button" disabled={busy} onClick={() => { setError(null); setStep("confirm"); }} className={SOLID}>Run now</button>}
           <button type="button" disabled={busy} onClick={() => { setError(null); setStep("edit"); }} className={QUIET}>Edit</button>
           <button type="button" disabled={busy} onClick={() => act(() => setAgentPaused(agent.id, !agent.paused))} className={QUIET}>
@@ -101,6 +115,11 @@ function AgentForm({ agent, projects, onClose }: { agent: AgentView | null; proj
   const [name, setName] = useState(agent?.name ?? "");
   const [project, setProject] = useState(projects.some((p) => p.id === agent?.project_id) ? agent!.project_id : "");
   const [job, setJob] = useState(agent?.job ?? "");
+  const [every, setEvery] = useState<"never" | "week" | "day">(
+    agent === null || agent.schedule_hour === null ? "never" : agent.schedule_day === null ? "day" : "week",
+  );
+  const [day, setDay] = useState(agent?.schedule_day ?? 1);
+  const [hour, setHour] = useState(agent?.schedule_hour ?? 9);
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -111,7 +130,9 @@ function AgentForm({ agent, projects, onClose }: { agent: AgentView | null; proj
         e.preventDefault();
         setError(null);
         start(async () => {
-          const result = await saveAgent(agent?.id ?? null, name, job, project).catch(() => ({ ok: false, error: undefined }));
+          const result = await saveAgent(
+            agent?.id ?? null, name, job, project, every === "week" ? day : null, every === "never" ? null : hour,
+          ).catch(() => ({ ok: false, error: undefined }));
           if (!result.ok) return setError(result.error ?? "That could not be saved. Try again.");
           onClose();
           router.refresh();
@@ -136,6 +157,32 @@ function AgentForm({ agent, projects, onClose }: { agent: AgentView | null; proj
           <button type="button" onClick={() => { setJob(MAINTENANCE); if (!name.trim()) setName("Maintenance"); }} className={`${QUIET} mt-1 self-start`}>
             Start from the maintenance job
           </button>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <label className="flex flex-col gap-1 text-[12px] text-muted">
+          When it is due
+          <select value={every} onChange={(e) => setEvery(e.target.value as typeof every)} className={FIELD}>
+            <option value="never">Only when I press Run now</option>
+            <option value="week">Every week</option>
+            <option value="day">Every day</option>
+          </select>
+        </label>
+        {every === "week" ? (
+          <label className="flex flex-col gap-1 text-[12px] text-muted">
+            Day
+            <select value={day} onChange={(e) => setDay(Number(e.target.value))} className={FIELD}>
+              {DAYS.map((d, n) => <option key={d} value={n}>{d}</option>)}
+            </select>
+          </label>
+        ) : null}
+        {every === "never" ? null : (
+          <label className="flex flex-col gap-1 text-[12px] text-muted">
+            Time, Manila
+            <select value={hour} onChange={(e) => setHour(Number(e.target.value))} className={FIELD}>
+              {Array.from({ length: 24 }, (_, n) => <option key={n} value={n}>{hourWords(n)}</option>)}
+            </select>
+          </label>
         )}
       </div>
       {error ? <p role="alert" className="m-0 text-[13px] text-bad">{error}</p> : null}

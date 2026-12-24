@@ -19,7 +19,7 @@ import {
 import { createClient } from "@/lib/supabase/client.ts";
 import { FEED_SIZE, RUNS_LIMIT, type ApprovalView, type HomeData } from "@/lib/shapes.ts";
 import { progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
-import { decideApproval } from "@/app/actions.ts";
+import { approveAgentJob, decideApproval } from "@/app/actions.ts";
 import {
   HealthDot, Panel, Placeholder, PROVIDER_LABEL, RunList, SeverityDot,
   clockWords, sinceWords,
@@ -346,13 +346,14 @@ function WaitingOnYou({ approvals, agents, at }: { approvals: ApprovalView[]; ag
 }
 
 function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
-  const { approval, repo, branch, project } = view;
+  const { approval, repo, branch, project, scheduled } = view;
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const decide = (decision: "approved" | "rejected") => {
     setError(null);
     start(async () => {
-      const res = await decideApproval(approval.id, decision);
+      const res = scheduled && decision === "approved"
+        ? await approveAgentJob(approval.id) : await decideApproval(approval.id, decision);
       if (!res.ok) setError(res.error ?? "Could not record the decision.");
     });
   };
@@ -360,7 +361,7 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
     <li className="rounded-[10px] border border-line bg-card p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-[5px] border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">
-          {GATE_LABEL[approval.gateType]}
+          {scheduled ? "Agent" : GATE_LABEL[approval.gateType]}
         </span>
         <span className="text-[13px] font-medium">{approval.title}</span>
         <span className="ml-auto text-[11px] text-faint">{sinceWords(approval.createdAt, at)}</span>
@@ -380,7 +381,7 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
           onClick={() => decide("approved")}
           className="rounded-[7px] bg-good px-2.5 py-1 text-[12px] font-medium text-ground disabled:opacity-50"
         >
-          Approve
+          {scheduled ? "Approve and start" : "Approve"}
         </button>
         <button
           type="button"

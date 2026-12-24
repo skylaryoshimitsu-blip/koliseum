@@ -32,6 +32,8 @@ export interface ApprovalView {
   repo: string | null;
   branch: string | null;
   project: string | null;
+  /** An agent's scheduled job, which one tap approves and starts. */
+  scheduled: boolean;
 }
 
 export interface HomeData {

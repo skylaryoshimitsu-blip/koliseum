@@ -143,8 +143,15 @@ export interface AgentRow {
   project_id: string;
   project: string;
   paused: boolean;
-  /** The approval of its latest job, which is that job's page. */
+  /** The approval of its latest approved job, which is that job's page. */
   last_approval_id: string | null;
+  /** 0 is Sunday. Null with an hour means every day. */
+  schedule_day: number | null;
+  /** Manila time. Null means only when the owner runs it. */
+  schedule_hour: number | null;
+  next_run_at: Timestamp | null;
+  /** The approval of a job that waits for the owner. */
+  waiting_approval_id: string | null;
 }
 
 /** See `public.agent_work`. */

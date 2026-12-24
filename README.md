@@ -328,6 +328,13 @@ The session gets the job, the rule to do one thing in one pull request, and what
 Koliseum shows about the project (`private.project_context`). A job that ended with
 nothing to change is marked done when the agent next runs.
 
+An agent can also be due every day or every week, at an hour in Manila time. The
+`agent-jobs` pg_cron job calls `private.add_due_agent_jobs` every five minutes, which puts
+a due agent's next job on Home as a pending spec and starts nothing. "Approve and start"
+(`approve_agent_job`) does both at once, or neither. While an agent's last job is
+unanswered, not started or still being worked on, that turn is skipped, and so are the
+turns it misses while paused.
+
 ### Lessons from agents
 
 Agents suggest lessons from their work, and follow one only once Golden approves it. Each
