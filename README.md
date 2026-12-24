@@ -72,6 +72,7 @@ tests without touching the network or really waiting out a rate limit.
 | GitHub | GET | `/user` |
 | GitHub | GET | `/user/repos?per_page=100&page=N&affiliation=owner,collaborator,organization_member&sort=pushed` |
 | GitHub | GET | `/repos/{repo}/pulls?state=open&per_page=100` |
+| GitHub | GET | `/repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=30` (client connections only) |
 | GitHub | GET | `/repos/{repo}/commits/HEAD` |
 | GitHub | GET | `/repos/{repo}/actions/runs?head_sha={sha}&per_page=10` |
 | GitHub | GET | `/repos/{repo}/commits/{sha}/status` |
@@ -82,6 +83,13 @@ tests without touching the network or really waiting out a rate limit.
 | Supabase | GET | `/v1/projects` |
 | Supabase | GET | `/v1/projects/{ref}/advisors/security` |
 | Supabase | GET | `/v1/projects/{ref}/advisors/performance` |
+
+**A connection covers named GitHub accounts** (`connections.owners`), so two
+tokens that can see the same repository don't list it twice. A client's repos
+live on a connection of their own, whose `project_id` files each new one under
+the client's project. That token is a classic one, because fine-grained tokens
+cannot reach repos shared by someone else; it could write, but nothing here does.
+They have no webhook, so the sync also reads their latest closed pull requests.
 
 Hosts: `api.github.com`, `api.vercel.com`, `api.supabase.com`.
 

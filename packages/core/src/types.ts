@@ -74,6 +74,8 @@ export interface Connection {
   label: string;
   ownerKind: OwnerKind;
   clientName: string | null;
+  /** GitHub accounts this connection covers. Null: everything its token sees. */
+  owners: string[] | null;
   /** Name of the secret holding the token. Never the token. */
   secretName: string;
   status: ConnectionStatus;

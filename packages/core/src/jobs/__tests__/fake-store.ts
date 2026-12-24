@@ -164,7 +164,7 @@ export function automationRun(over: Partial<Run & { key: string }> = {}): Run & 
 export function connection(over: Partial<Connection> = {}): Connection {
   return {
     id: "c1", provider: "github", label: "Golden GitHub", ownerKind: "own",
-    clientName: null, secretName: "GITHUB_TOKEN_OWN", status: "pending",
+    clientName: null, owners: null, secretName: "GITHUB_TOKEN_OWN", status: "pending",
     expiresAt: null, lastOkAt: null, ...over,
   };
 }
