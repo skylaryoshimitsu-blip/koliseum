@@ -39,6 +39,9 @@ export interface PullView {
   live: { state: "building" | "live" | "failed"; url: string | null } | null;
 }
 
+/** As GitHub has it, and whether it is a client's: merging that changes the client's app. */
+export type TaskPull = PullView & { client: boolean };
+
 interface GhPull {
   number: number;
   title: string;

@@ -115,6 +115,8 @@ export interface AgentState {
   session_url: string | null;
   run_summary: string | null;
   prs: { number: number; url: string }[] | null;
+  /** A client's project: the agent runs without the owner's keys. */
+  client: boolean;
 }
 
 /** A task whose spec is approved. See `public.task_agents`. */

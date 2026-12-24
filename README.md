@@ -239,9 +239,10 @@ second over 48,000 messages, and an index would be larger than the text itself.
 ### Starting an agent
 
 `agent-start` starts one Claude Code session in Anthropic's cloud, through the API
-trigger of the scheduled task "Koliseum builder: own projects". It needs the same
-`x-engine-secret` as `engine-tick` and two function secrets, `AGENT_BUILDER_FIRE_URL`
-and `AGENT_BUILDER_TOKEN`. It never repeats a request, because a repeat would start a
+trigger of a scheduled task: "Koliseum builder: own projects", or for a client's project
+"Koliseum builder: client projects". It needs the same `x-engine-secret` as `engine-tick`
+and each task's address and token, as the function secrets `AGENT_BUILDER_FIRE_URL` and
+`AGENT_BUILDER_TOKEN`, and `AGENT_CLIENT_FIRE_URL` and `AGENT_CLIENT_TOKEN`. It never repeats a request, because a repeat would start a
 second session. The body goes as a stream for that reason: Deno's `fetch` resends
 text by itself when a connection it was reusing drops.
 
@@ -249,16 +250,30 @@ Once a spec is approved, Home and the task's card in chat show a "Start an agent
 button (`start_agent`, listed by the `task_agents` view). In chat, `suggest_start` also
 puts a card under the reply. The button, or Confirm on the card, records a row in `agent_starts` and sends `agent-start` its id,
 nothing else; the session is told what the approval says. `private.check_agent_start`
-decides what may start: never a client's project, only the repos in the `agent_repos`
-setting, one session a repo at a time. **The scheduled task's saved instructions list
-the same repos**, so change both together.
+decides what may start: only the repos in the `agent_repos` setting, or for a client's
+project `client_agent_repos`, one session a repo at a time. **Each scheduled task's saved
+instructions list the same repos**, so change both together.
 
 agent-kit posts the session's cloud id with each run, which is how `agent_work` finds
 the run of a start. The task is in progress once the session starts, and done when
 one of its pull requests is merged.
 
-The scheduled task has only agent-kit attached: a session that starts with several
-repos loads no hooks, so it would not be logged. It adds the task's repo itself.
+The scheduled tasks have only agent-kit attached: a session that starts with several
+repos loads no hooks, so it would not be logged. It adds the task's repo itself. What it
+reports from agent-kit without having worked there, `agent-ingest` files under the task's
+repo, so one session is one run.
+
+### A client's projects
+
+Their agents run in an environment of their own, "Koliseum clients". It holds none of the
+owner's keys or connectors, and its network is limited. The one secret it needs, for
+`agent-ingest`, is a network secret there: the proxy adds it to the request, and the
+session cannot read it. `KOLISEUM_INGEST_SECRET` is set to a placeholder, because the hooks
+do nothing without it. **GitHub access is not separated**: a session has the owner's, and
+only its instructions keep it to the client's repo.
+
+**This repository is public**, so which client repos are on the lists is recorded in the
+database and nowhere here. The client's `agent-profile.yaml` belongs in the client's repo.
 
 ### Stopping an agent, and asking for changes
 
@@ -283,8 +298,9 @@ request; everything it reads, it reads with `GITHUB_TOKEN_OWN`.
 Only Golden can merge, because the function hands the caller's own sign-in to
 `begin_merge`, which wants the owner with the second factor. The service key does not
 pass, so no automation, chat reply or agent session can. `task_pull` decides what may be merged: a
-pull request reported by an agent started on that task, in a repo from `agent_repos`,
-never a client's. The request names the commit that was on the page, and GitHub refuses
+pull request reported by an agent started on that task, in a repo agents may work in. A
+client's repo also has to be in `client_merge_repos`; without that, the client's team
+merges on GitHub. The request names the commit that was on the page, and GitHub refuses
 if the branch has moved. A failed or running check, a draft or a conflict stops it;
 GitHub itself is the way around that. Each attempt is a row in `merges`.
 

@@ -1,7 +1,7 @@
 /**
  * pull-request — shows one of a task's pull requests, and merges it.
  *
- *   POST /pull-request   { approval: uuid, url: string }               -> PullView
+ *   POST /pull-request   { approval: uuid, url: string }               -> TaskPull
  *   POST /pull-request   { approval: uuid, url: string, merge: sha }   -> MergeResult
  *
  * Merging is the one thing Koliseum writes to GitHub, and it happens only when
@@ -14,7 +14,7 @@
  * GITHUB_TOKEN_MERGE can write and is used for the merge request alone.
  */
 
-import { mergePull, readPull, type MergeResult } from "../../../packages/core/src/agent/pull-request.ts";
+import { mergePull, readPull, type MergeResult, type TaskPull } from "../../../packages/core/src/agent/pull-request.ts";
 
 /** Any origin may call: only a sign-in token counts, and another site could not have one. */
 const CORS = {
@@ -66,11 +66,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     console.log(`pull-request: ${merging ? "begin_merge" : "task_pull"} ${allowed.status} ${code ?? ""}`);
     return refuse(500, "That did not go through. Try again.");
   }
-  const { repo, number, id } = await allowed.json() as { repo: string; number: number; id?: string };
+  const { repo, number, client, merges, id } = await allowed.json() as {
+    repo: string; number: number; client: boolean; merges: boolean; id?: string;
+  };
 
   if (!merging) {
     try {
-      return json(200, await readPull(repo, number, deps));
+      const pull = await readPull(repo, number, deps);
+      const theirs = pull.state === "open" && !merges ? { waiting: null, blocked: "The client's team merges it, on GitHub." } : {};
+      return json(200, { ...pull, ...theirs, client } satisfies TaskPull);
     } catch (error) {
       console.log(`pull-request: reading ${repo}#${number}: ${error instanceof Error ? error.message : "failed"}`);
       return refuse(502, "GitHub could not be read. Try again.");

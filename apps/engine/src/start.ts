@@ -1,8 +1,10 @@
 /**
  * agent-start — starts one Claude Code session for an approved spec.
  *
- * It exists because the scheduled task's token lives only in this project's
- * function secrets. It is deployed with verify_jwt off and does its own check:
+ * It exists because the scheduled tasks' tokens live only in this project's
+ * function secrets. There are two tasks: one for the owner's projects, and one
+ * for clients' that runs without the owner's keys. The database says which a
+ * start is for, and one never stands in for the other. It is deployed with verify_jwt off and does its own check:
  * the caller must present x-engine-secret, compared inside the database like
  * engine-tick's. start_agent and request_changes call it, with the id of a start
  * they have recorded; what the session is told comes from that row, never from the caller.
@@ -21,20 +23,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json(401, { ok: false, error: "bad or missing x-engine-secret" });
   }
 
-  const fireUrl = Deno.env.get("AGENT_BUILDER_FIRE_URL")?.trim();
-  const token = Deno.env.get("AGENT_BUILDER_TOKEN")?.trim();
-
   const body = (await req.json().catch(() => null)) as { start?: unknown } | null;
   if (typeof body?.start !== "string") return json(400, { ok: false, error: "start is missing" });
 
   const claimed = await rpc(url, serviceKey, "claim_agent_start", { start: body.start });
   if (!claimed.ok) return json(502, { ok: false, error: `claim_agent_start ${claimed.status}` });
-  const work = (await claimed.json()) as AgentTask | null;
+  const work = (await claimed.json()) as (AgentTask & { client: boolean }) | null;
   if (!work) return json(409, { ok: false, error: "no such start, or it was already used" });
 
+  const task = work.client === false ? "AGENT_BUILDER" : "AGENT_CLIENT";
+  const fireUrl = Deno.env.get(`${task}_FIRE_URL`)?.trim();
+  const token = Deno.env.get(`${task}_TOKEN`)?.trim();
   const result = fireUrl && token
     ? await startSession({ fireUrl, token, task: taskText(work) })
-    : { ok: false as const, mayHaveStarted: false, error: "AGENT_BUILDER_FIRE_URL or AGENT_BUILDER_TOKEN is not set" };
+    : { ok: false as const, mayHaveStarted: false, error: `${task}_FIRE_URL or ${task}_TOKEN is not set` };
   console.log(`agent-start: ${body.start} ${result.ok ? `started ${result.sessionId}` : result.error}`);
 
   // Only the saving is tried again, never the start.

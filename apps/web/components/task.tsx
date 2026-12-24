@@ -4,7 +4,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import type { MergeResult, PullView, RunStatus, TaskAgentRow } from "@koliseum/core";
+import type { MergeResult, PullView, RunStatus, TaskAgentRow, TaskPull } from "@koliseum/core";
 import { isBusy, progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
 import { Panel, RunStatusDot } from "./bits.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -85,7 +85,7 @@ function Pull({ approval, url, number, busy, finished, unsent }: {
   unsent: string | null;
 }) {
   const router = useRouter();
-  const [pull, setPull] = useState<PullView | null>(null);
+  const [pull, setPull] = useState<TaskPull | null>(null);
   const [looks, setLooks] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<"look" | "confirm" | "merging" | "changes" | "sending">("look");
@@ -93,7 +93,7 @@ function Pull({ approval, url, number, busy, finished, unsent }: {
 
   const look = useCallback(async () => {
     try {
-      setPull(await ask<PullView>({ approval, url }));
+      setPull(await ask<TaskPull>({ approval, url }));
       setError(null);
     } catch (e) {
       setError(wordsOf(e));
@@ -222,7 +222,7 @@ function Pull({ approval, url, number, busy, finished, unsent }: {
           <div className="flex flex-col items-start gap-2 rounded-[10px] border border-line bg-card p-3">
             <p className="m-0">
               Merge pull request {pull.number} into {pull.base}?
-              {pull.checks.some((c) => /vercel/i.test(c.name)) ? " This also puts it live." : ""}
+              {pull.checks.some((c) => /vercel/i.test(c.name)) ? pull.client ? " This updates the client's live app." : " This also puts it live." : ""}
             </p>
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={step === "merging"} onClick={() => merge(pull.headSha)} className={SOLID}>

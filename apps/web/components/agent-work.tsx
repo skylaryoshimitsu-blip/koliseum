@@ -58,9 +58,11 @@ export function AgentWork({ work, task, progress = work.agent_progress }: {
   );
 }
 
-export const startEffect = (repo: string | null) =>
+export const startEffect = (repo: string | null, client: boolean) =>
   `starts a Claude Code session on ${repo ?? "this project"}, on your Claude plan. ` +
-  "It can open a pull request. Only you can merge it.";
+  (client
+    ? "This is a client's project, so it runs without your own keys. It can open a pull request, and cannot merge it."
+    : "It can open a pull request. Only you can merge it.");
 
 /** Under an approved spec: the button that starts an agent on it, then the agent. */
 export function TaskAgent({ task, onItsPage = false }: { task: TaskAgentRow; onItsPage?: boolean }) {
@@ -87,7 +89,7 @@ export function TaskAgent({ task, onItsPage = false }: { task: TaskAgentRow; onI
         ? <p className="m-0 text-[12px] text-good">Merged. This task is done. <Link href={`/tasks/${task.approval_id}`}>See it</Link></p> : null}
       {canStart ? (
         <>
-          {progress ? null : <p className="m-0 text-[12px] text-muted">This {startEffect(repo)}</p>}
+          {progress ? null : <p className="m-0 text-[12px] text-muted">This {startEffect(repo, task.client)}</p>}
           <button
             type="button"
             disabled={busy}

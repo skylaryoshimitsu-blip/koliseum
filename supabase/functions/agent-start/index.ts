@@ -77,15 +77,16 @@ Deno.serve(async (req) => {
   if (!await secretMatches(url, serviceKey, req.headers.get("x-engine-secret") ?? "")) {
     return json(401, { ok: false, error: "bad or missing x-engine-secret" });
   }
-  const fireUrl = Deno.env.get("AGENT_BUILDER_FIRE_URL")?.trim();
-  const token = Deno.env.get("AGENT_BUILDER_TOKEN")?.trim();
   const body = await req.json().catch(() => null);
   if (typeof body?.start !== "string") return json(400, { ok: false, error: "start is missing" });
   const claimed = await rpc(url, serviceKey, "claim_agent_start", { start: body.start });
   if (!claimed.ok) return json(502, { ok: false, error: `claim_agent_start ${claimed.status}` });
   const work = await claimed.json();
   if (!work) return json(409, { ok: false, error: "no such start, or it was already used" });
-  const result = fireUrl && token ? await startSession({ fireUrl, token, task: taskText(work) }) : { ok: false, mayHaveStarted: false, error: "AGENT_BUILDER_FIRE_URL or AGENT_BUILDER_TOKEN is not set" };
+  const task = work.client === false ? "AGENT_BUILDER" : "AGENT_CLIENT";
+  const fireUrl = Deno.env.get(`${task}_FIRE_URL`)?.trim();
+  const token = Deno.env.get(`${task}_TOKEN`)?.trim();
+  const result = fireUrl && token ? await startSession({ fireUrl, token, task: taskText(work) }) : { ok: false, mayHaveStarted: false, error: `${task}_FIRE_URL or ${task}_TOKEN is not set` };
   console.log(`agent-start: ${body.start} ${result.ok ? `started ${result.sessionId}` : result.error}`);
   const outcome = result.ok ? { state: "started", session_id: result.sessionId, session_url: result.sessionUrl } : { state: result.mayHaveStarted ? "unclear" : "refused", error: result.error };
   for (let attempt = 1; attempt <= 3; attempt++) {

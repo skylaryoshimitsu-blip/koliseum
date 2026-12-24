@@ -922,7 +922,7 @@ var TOOLS = [
   },
   {
     name: "tasks",
-    description: "Open tasks, or with closed true, the ones done or cancelled. Shows whether each one's spec is approved, and how an agent started on it is doing.",
+    description: "Open tasks, or with closed true, the ones done or cancelled. Shows whether each one's spec is approved, and how an agent started on it is doing. For a client's task, the spec and what the agent wrote are left out; the owner sees them on the task's page.",
     parameters: schema({ project: PROJECT, closed: { type: "boolean" } }),
     label: (args) => about(args["closed"] === true ? "Closed tasks" : "Open tasks", args),
     run: (args, { rpc, signal }) => rpc("chat_read_tasks", { project: text(args["project"]), closed: args["closed"] === true }, signal)
