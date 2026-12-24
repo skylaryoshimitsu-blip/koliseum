@@ -70,15 +70,14 @@ Self-learning notes change the system only after Golden confirms.
 
 ## Phase 6: Agents
 
-**Status: in progress.** It needs no VPS: agents run in the Claude cloud sessions
-Koliseum already starts.
+**Status: live.** It needs no VPS: agents run in the Claude cloud sessions Koliseum
+already starts. The exit test passed on December 25, 2026.
 
 1. An Agents screen to create, edit, pause and run agents, each with a name, a job and
    one of Golden's own projects.
 2. Schedules. When an agent is due, its next job waits on Home for Golden to approve.
    If the last one is still waiting, no other is added. Letting trusted agents run
    alone may be looked at after January 6, 2027.
-3. The exit test.
 
 Merging stays with Golden, and agents cannot change databases or settings.
 
