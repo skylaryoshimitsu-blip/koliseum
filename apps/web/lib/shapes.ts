@@ -7,7 +7,7 @@
  */
 
 import type {
-  Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState, TaskAgentRow,
+  AgentRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState, TaskAgentRow,
 } from "@koliseum/core";
 
 /** How many events the feed shows. */
@@ -57,6 +57,17 @@ export interface HomeData {
 export interface AutomationsData {
   views: AutomationView[];
   runsLastDay: number;
+}
+
+/** An agent, with the job it did last. */
+export interface AgentView extends AgentRow {
+  last: TaskAgentRow | null;
+}
+
+export interface AgentsData {
+  agents: AgentView[];
+  /** The projects an agent can work on. */
+  projects: { id: string; name: string; repo: string }[];
 }
 
 export interface ProjectDetail {

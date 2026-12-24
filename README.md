@@ -315,6 +315,19 @@ Vercel's check on a commit links to its deployment, which is where the preview a
 and, on the merged commit, "live" come from. Merging deploys what Vercel deploys: a
 migration or an Edge Function in the same pull request still has to be applied.
 
+### Agents
+
+An agent is a standing job for one of Golden's own projects, made on the Agents screen
+(`agents`, changed only through `save_agent` and `set_agent_paused`). Run now
+(`run_agent`) makes a task from the job and starts a session on it through `start_agent`.
+Golden's tap is the approval, so the task's spec starts approved; if the session cannot
+be started, no task is kept. From there it is an ordinary task, with the same page, Stop,
+Ask for changes and Merge.
+
+The session gets the job, the rule to do one thing in one pull request, and what
+Koliseum shows about the project (`private.project_context`). A job that ended with
+nothing to change is marked done when the agent next runs.
+
 ### Lessons from agents
 
 Agents suggest lessons from their work, and follow one only once Golden approves it. Each

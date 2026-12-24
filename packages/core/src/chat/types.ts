@@ -135,6 +135,18 @@ export interface TaskAgentRow extends AgentState {
   changes: string | null;
 }
 
+/** A standing job for one project. See `public.agent_list`. */
+export interface AgentRow {
+  id: string;
+  name: string;
+  job: string;
+  project_id: string;
+  project: string;
+  paused: boolean;
+  /** The approval of its latest job, which is that job's page. */
+  last_approval_id: string | null;
+}
+
 /** See `public.agent_work`. */
 export type AgentProgress = "starting" | "started" | "refused" | "unclear" | "quiet" | RunStatus;
 

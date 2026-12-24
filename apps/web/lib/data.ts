@@ -8,7 +8,7 @@
 
 import {
   automationViews, NEW_WARNING_DAYS, toApproval, toAutomation, toConnection, toDatabaseWarning, toProject, toResource, toRun, toStoredEvent, toSyncState,
-  type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type DatabaseWarningRow, type ProjectRow,
+  type AgentRow, type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type DatabaseWarningRow, type ProjectRow,
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
   type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type TaskAgentRow,
@@ -16,7 +16,7 @@ import {
 import { createClient } from "./supabase/server.ts";
 import {
   AGENT_TASK_DAYS, EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
-  type ApprovalView, type AutomationsData, type ChatData, type HomeData, type ProjectDetail,
+  type AgentsData, type ApprovalView, type AutomationsData, type ChatData, type HomeData, type ProjectDetail,
 } from "./shapes.ts";
 import type { Connection, Project, SyncState } from "@koliseum/core";
 
@@ -166,6 +166,23 @@ export async function loadAutomations(now: Date): Promise<AutomationsData> {
       rows.map(toAutomation), statRows, rows.flatMap((r) => r.runs.map(toRun)), now,
     ),
     runsLastDay: statRows.reduce((sum, s) => sum + s.last_day, 0),
+  };
+}
+
+/** Every agent with its latest job, and the projects a new one can have. */
+export async function loadAgents(): Promise<AgentsData> {
+  const supabase = await createClient();
+  const [agents, projects] = await Promise.all([
+    supabase.from("agent_list").select("*").order("created_at"),
+    supabase.rpc("agent_projects"),
+  ]);
+  const rows = (agents.data ?? []) as AgentRow[];
+  const ids = rows.flatMap((r) => r.last_approval_id ?? []);
+  const { data } = ids.length ? await supabase.from("task_agents").select("*").in("approval_id", ids) : { data: [] };
+  const jobs = (data ?? []) as TaskAgentRow[];
+  return {
+    agents: rows.map((r) => ({ ...r, last: jobs.find((j) => j.approval_id === r.last_approval_id) ?? null })),
+    projects: (projects.data ?? []) as AgentsData["projects"],
   };
 }
 
