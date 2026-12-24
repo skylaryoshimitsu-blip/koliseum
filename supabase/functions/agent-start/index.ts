@@ -13,6 +13,20 @@
 
 
 // ../../packages/core/src/agent/start-session.ts
+function taskText({ repo, title, spec, changes, pull_url }) {
+  const head = `Repo: ${repo}
+Task: ${title}
+`;
+  if (!changes) return `${head}
+${spec ?? ""}`;
+  return `${head}Continue pull request: ${pull_url}
+
+Changes to make now:
+${changes}
+
+The approved spec it was built from, for reference:
+${spec ?? "(none was written down)"}`;
+}
 var MAX_TASK = 65536;
 var FIRE_URL = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_]+\/fire$/;
 async function startSession(input) {
@@ -71,10 +85,7 @@ Deno.serve(async (req) => {
   if (!claimed.ok) return json(502, { ok: false, error: `claim_agent_start ${claimed.status}` });
   const work = await claimed.json();
   if (!work) return json(409, { ok: false, error: "no such start, or it was already used" });
-  const result = fireUrl && token ? await startSession({ fireUrl, token, task: `Repo: ${work.repo}
-Task: ${work.title}
-
-${work.spec}` }) : { ok: false, mayHaveStarted: false, error: "AGENT_BUILDER_FIRE_URL or AGENT_BUILDER_TOKEN is not set" };
+  const result = fireUrl && token ? await startSession({ fireUrl, token, task: taskText(work) }) : { ok: false, mayHaveStarted: false, error: "AGENT_BUILDER_FIRE_URL or AGENT_BUILDER_TOKEN is not set" };
   console.log(`agent-start: ${body.start} ${result.ok ? `started ${result.sessionId}` : result.error}`);
   const outcome = result.ok ? { state: "started", session_id: result.sessionId, session_url: result.sessionUrl } : { state: result.mayHaveStarted ? "unclear" : "refused", error: result.error };
   for (let attempt = 1; attempt <= 3; attempt++) {

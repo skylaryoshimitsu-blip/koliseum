@@ -127,6 +127,10 @@ export interface TaskAgentRow extends AgentState {
   project: string | null;
   task_status: "open" | "in_progress" | "blocked" | "done" | "cancelled";
   changed_at: Timestamp;
+  /** When Stop was pressed on the latest agent. */
+  stop_requested_at: Timestamp | null;
+  /** What the latest agent was asked to change, or null when it started from the spec. */
+  changes: string | null;
 }
 
 /** See `public.agent_work`. */

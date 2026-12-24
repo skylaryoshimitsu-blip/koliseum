@@ -18,7 +18,7 @@ import {
 } from "@koliseum/core";
 import { createClient } from "@/lib/supabase/client.ts";
 import { FEED_SIZE, RUNS_LIMIT, type ApprovalView, type HomeData } from "@/lib/shapes.ts";
-import { TaskAgent, useAgentRecheck } from "./agent-work.tsx";
+import { progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
 import { decideApproval } from "@/app/actions.ts";
 import {
   HealthDot, Panel, Placeholder, PROVIDER_LABEL, RunList, SeverityDot,
@@ -59,7 +59,7 @@ export function Home({ data, now, email }: {
       void supabase.removeChannel(channel);
     };
   }, [router]);
-  useAgentRecheck(data.agents.map((t) => t.agent_progress));
+  useAgentRecheck(data.agents.map(progressOf));
 
   const cards = useMemo(
     () => projectCards(data.projects, data.resources, data.events, at),

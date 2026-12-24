@@ -260,6 +260,19 @@ one of its pull requests is merged.
 The scheduled task has only agent-kit attached: a session that starts with several
 repos loads no hooks, so it would not be logged. It adds the task's repo itself.
 
+### Stopping an agent, and asking for changes
+
+Claude Code has no documented way to stop a session from outside. So `stop_agent` sets
+a flag on the start, and agent-kit's hook asks `agent-ingest` for it (`stop_status`)
+after each action, then ends the turn. **An action already running finishes first**, and
+an agent that takes no more actions simply finishes. A stop is never taken back:
+background work wakes a session by itself, so a message does not mean Golden wrote it.
+
+"Ask for changes" on a pull request (`request_changes`) starts a new session, the only
+thing the API trigger can do, and tells it which pull request to carry on with. What
+"Continue pull request" means is in the scheduled task's saved instructions, so change
+those and `taskText` together. While an agent works on a task, nothing on it can be merged.
+
 ### Merging a pull request
 
 Each task has a page, `/tasks/{approval id}`: the spec, the agent, and its pull

@@ -11,6 +11,9 @@
  * It also handles approval gates (action "gate"/"gate_status"): a gate attaches
  * to the asking session's open run and waits for the owner to decide it.
  *
+ * And it answers "stop_status": whether the owner pressed Stop on a session that
+ * Koliseum started. agent-kit asks after each action, and stops when told to.
+ *
  * Authentication: this function does its own, so it is deployed with verify_jwt
  * off. The caller presents x-ingest-secret, compared inside the database against
  * a value held in Vault (public.agent_ingest_secret_matches). The secret is
@@ -20,13 +23,14 @@
  * small, validated shape; it never runs caller-supplied SQL.
  */
 
-type Action = "open" | "update" | "close" | "gate" | "gate_status";
+type Action = "open" | "update" | "close" | "gate" | "gate_status" | "stop_status";
 const ACTIONS: ReadonlySet<string> = new Set([
   "open",
   "update",
   "close",
   "gate",
   "gate_status",
+  "stop_status",
 ]);
 const STATUSES: ReadonlySet<string> = new Set([
   "running",
@@ -178,6 +182,28 @@ async function readGateStatus(
   return json(200, { ok: true, action: "gate_status", ...rows[0] });
 }
 
+/** The cloud session an id names. The prefix differs between who reports it, so it is dropped. */
+function cloudSessionOf(body: Record<string, unknown>): string | null {
+  return /^(?:cse|session)_([A-Za-z0-9]+)$/.exec(String(body["cloud_session_id"] ?? ""))?.[1] ?? null;
+}
+
+/** Whether a session should stop: true, false, or null when Koliseum did not start it. */
+async function readStopStatus(
+  url: string,
+  serviceKey: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const session = cloudSessionOf(body);
+  if (!session) return json(400, { ok: false, error: "cloud_session_id is required" });
+  const found = await fetch(`${url}/rest/v1/rpc/agent_should_stop`, {
+    method: "POST",
+    headers: restHeaders(serviceKey),
+    body: JSON.stringify({ session }),
+  });
+  if (!found.ok) return json(502, { ok: false, error: "stop_status read failed" });
+  return json(200, { ok: true, action: "stop_status", stop: await found.json() });
+}
+
 /** The project a repo is grouped into, or null when it isn't (or can't be read). */
 async function projectForRepo(
   url: string,
@@ -244,7 +270,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!ACTIONS.has(action)) {
     return json(400, {
       ok: false,
-      error: "action must be open, update, close, gate or gate_status",
+      error: "action must be open, update, close, gate, gate_status or stop_status",
     });
   }
 
@@ -252,6 +278,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // run-only validation below.
   if (action === "gate") return await createGate(url, serviceKey, body);
   if (action === "gate_status") return await readGateStatus(url, serviceKey, body);
+  if (action === "stop_status") return await readStopStatus(url, serviceKey, body);
 
   const sessionId = String(body["session_id"] ?? "").trim();
   const repo = String(body["repo"] ?? "").trim();
@@ -279,9 +306,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (typeof summary === "string") row["summary"] = summary;
 
   // Which cloud session this is, so a run can be matched to the task it was
-  // started for. The prefix differs between who reports it, so it is dropped.
-  const cloudSession = /^(?:cse|session)_([A-Za-z0-9]+)$/.exec(String(body["cloud_session_id"] ?? ""));
-  if (cloudSession) row["cloud_session_id"] = cloudSession[1];
+  // started for.
+  const cloudSession = cloudSessionOf(body);
+  if (cloudSession) row["cloud_session_id"] = cloudSession;
 
   const commits = count(body["commits"]);
   if (commits !== undefined) row["commits"] = commits;
