@@ -143,6 +143,13 @@ export async function loadProject(projectId: string): Promise<ProjectDetail> {
   };
 }
 
+/** One task by the approval of its spec, or null. */
+export async function loadTask(approval: string): Promise<TaskAgentRow | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.from("task_agents").select("*").eq("approval_id", approval).maybeSingle();
+  return data as TaskAgentRow | null;
+}
+
 export async function loadAutomations(now: Date): Promise<AutomationsData> {
   const supabase = await createClient();
   const [automations, stats] = await Promise.all([

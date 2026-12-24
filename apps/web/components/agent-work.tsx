@@ -2,6 +2,7 @@
 
 /** Starting an agent on an approved spec, and how it is doing. Shared by Home and Chat. */
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { AgentProgress, AgentState, RunStatus, TaskAgentRow } from "@koliseum/core";
@@ -21,8 +22,11 @@ const PROGRESS: Record<AgentProgress, { says: string; dot: RunStatus }> = {
   unclear: { says: "It may have started. Look in Claude Code before trying again.", dot: "stale" },
 };
 
-/** An agent that was started: how it is doing, its session and its pull requests. */
-export function AgentWork({ work }: { work: AgentState }) {
+/**
+ * An agent that was started: how it is doing, its session and its pull requests.
+ * With a task, those are reached through its page, where they can be merged.
+ */
+export function AgentWork({ work, task }: { work: AgentState; task: string | null }) {
   const { says, dot } = PROGRESS[work.agent_progress ?? "starting"];
   const session = work.session_url ?? (work.agent_progress === "unclear" ? "https://claude.ai/code" : null);
   return (
@@ -33,6 +37,7 @@ export function AgentWork({ work }: { work: AgentState }) {
         {work.agent_error ? <span className="block text-bad">{work.agent_error}</span> : null}
         {work.run_summary ? <span className="block whitespace-pre-line">{work.run_summary}</span> : null}
         <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 empty:hidden">
+          {task && work.prs?.length ? <Link href={`/tasks/${task}#pull-request`} className="font-semibold">Review and merge</Link> : null}
           {work.prs?.map((pr) => <a key={pr.url} href={pr.url} target="_blank" rel="noreferrer">Pull request {pr.number}</a>)}
           {session ? <a href={session} target="_blank" rel="noreferrer">Open Claude Code</a> : null}
         </span>
@@ -43,10 +48,10 @@ export function AgentWork({ work }: { work: AgentState }) {
 
 export const startEffect = (repo: string | null) =>
   `starts a Claude Code session on ${repo ?? "this project"}, on your Claude plan. ` +
-  "It can open a pull request. It cannot merge or deploy.";
+  "It can open a pull request. Only you can merge it.";
 
 /** Under an approved spec: the button that starts an agent on it, then the agent. */
-export function TaskAgent({ task }: { task: TaskAgentRow }) {
+export function TaskAgent({ task, onItsPage = false }: { task: TaskAgentRow; onItsPage?: boolean }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -56,8 +61,9 @@ export function TaskAgent({ task }: { task: TaskAgentRow }) {
     (!progress || !["starting", "started", "running", "succeeded"].includes(progress));
   return (
     <div className="flex flex-col items-start gap-2">
-      {progress ? <AgentWork work={task} /> : null}
-      {status === "done" ? <p className="m-0 text-[12px] text-good">Merged. This task is done.</p> : null}
+      {progress ? <AgentWork work={task} task={onItsPage ? null : task.approval_id} /> : null}
+      {status === "done" && !onItsPage
+        ? <p className="m-0 text-[12px] text-good">Merged. This task is done. <Link href={`/tasks/${task.approval_id}`}>See it</Link></p> : null}
       {canStart ? (
         <>
           {progress ? null : <p className="m-0 text-[12px] text-muted">This {startEffect(repo)}</p>}

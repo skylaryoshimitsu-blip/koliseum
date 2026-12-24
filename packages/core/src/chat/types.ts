@@ -87,6 +87,8 @@ export interface ChatSpecRow {
 export interface ChatCardRow extends AgentState {
   id: string;
   message_id: string;
+  /** What it would decide, or start an agent on. */
+  approval_id: string | null;
   kind: "task" | "approval" | "automation" | "start";
   state: "suggested" | "confirmed" | "dismissed";
   title: string;
