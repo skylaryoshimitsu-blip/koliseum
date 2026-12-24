@@ -167,7 +167,10 @@ async function recomputeHealth(
 
 function adapterFor(connection: Connection, token: string): ProviderAdapter | null {
   switch (connection.provider) {
-    case "github": return new GitHubAdapter({ token });
+    // No webhook can be added to a client's repos, so the sync looks for merges.
+    case "github": return new GitHubAdapter({
+      token, owners: connection.owners, closedPulls: connection.ownerKind === "client",
+    });
     case "vercel": return new VercelAdapter({ token });
     case "supabase": return new SupabaseAdapter({ token });
     default: return null;

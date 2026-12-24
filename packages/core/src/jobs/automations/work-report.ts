@@ -148,14 +148,17 @@ async function pullRequests(
   const links = runs.flatMap((r) => r.pullRequests.map((p) => ({ repo: r.repo ?? "", ...p })))
     .sort((a, b) => a.repo.localeCompare(b.repo) || (a.number ?? 0) - (b.number ?? 0));
   if (links.length === 0) return [];
-  const tokens = (await store.listConnections()).filter((c) => c.provider === "github")
-    .map((c) => secret(c.secretName)).filter((t) => t !== undefined);
+  const connections = (await store.listConnections()).filter((c) => c.provider === "github");
   const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
 
   return await Promise.all(links.map(async ({ repo, number, url }) => {
     let found: PullRequestSummary | null = null;
-    for (const token of tokens) {
+    const owner = repo.split("/")[0]!.toLowerCase();
+    for (const c of connections) {
       if (found || number === undefined) break;
+      const token = secret(c.secretName);
+      // A client's token is only ever used on the client's repos.
+      if (!token || (c.owners && !c.owners.some((o) => o.toLowerCase() === owner))) continue;
       found = await new GitHubAdapter({ token }).getPullRequest(repo, number, signal).catch(() => null);
     }
     return `#${number ?? "?"} ${found ? `${found.title} (${found.state})` : "(could not be read from GitHub)"}` +

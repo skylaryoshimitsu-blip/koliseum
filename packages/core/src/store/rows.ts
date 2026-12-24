@@ -18,6 +18,8 @@ export interface ConnectionRow {
   label: string;
   owner_kind: Connection["ownerKind"];
   client_name: string | null;
+  /** Missing on a database without the client_repos migration. */
+  owners?: string[] | null;
   secret_name: string;
   status: ConnectionStatus;
   expires_at: string | null;
@@ -95,7 +97,7 @@ export interface RunRow {
 
 export const toConnection = (r: ConnectionRow): Connection => ({
   id: r.id, provider: r.provider, label: r.label, ownerKind: r.owner_kind,
-  clientName: r.client_name, secretName: r.secret_name, status: r.status,
+  clientName: r.client_name, owners: r.owners ?? null, secretName: r.secret_name, status: r.status,
   expiresAt: r.expires_at, lastOkAt: r.last_ok_at,
 });
 

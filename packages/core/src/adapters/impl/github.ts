@@ -18,6 +18,8 @@ const API = "https://api.github.com";
 const PAGE = 100;
 /** Stop paging runaway accounts; one run must stay short. */
 const MAX_PAGES = 10;
+/** Enough to cover the closings between two syncs many times over. */
+const CLOSED_PULLS = 30;
 
 interface GhRepo {
   id: number;
@@ -35,6 +37,7 @@ export interface GhPull {
   state: string;
   draft: boolean;
   merged_at: string | null;
+  closed_at?: string | null;
   html_url: string;
   updated_at: string;
 }
@@ -69,11 +72,25 @@ interface GhCommit {
   commit: { message: string; author: { date: string } | null };
 }
 
+export interface GitHubAdapterOptions extends HttpClientOptions {
+  /** List only repositories of these accounts. Empty or missing: every one the token sees. */
+  owners?: string[] | null;
+  /**
+   * Also collect closed and merged pull requests. For repositories without our
+   * webhook, which otherwise reports them; without either, they look open for good.
+   */
+  closedPulls?: boolean;
+}
+
 export class GitHubAdapter implements CodeHostingAdapter {
   readonly id = "github";
   readonly #http: HttpClient;
+  readonly #owners: Set<string> | null;
+  readonly #closedPulls: boolean;
 
-  constructor(options: HttpClientOptions) {
+  constructor(options: GitHubAdapterOptions) {
+    this.#owners = options.owners?.length ? new Set(options.owners.map((o) => o.toLowerCase())) : null;
+    this.#closedPulls = options.closedPulls ?? false;
     this.#http = new HttpClient({
       ...options,
       extraHeaders: {
@@ -98,6 +115,7 @@ export class GitHubAdapter implements CodeHostingAdapter {
         signal,
       );
       for (const r of batch) {
+        if (this.#owners && !this.#owners.has(r.full_name.split("/")[0]!.toLowerCase())) continue;
         out.push({
           externalId: String(r.id),
           fullName: r.full_name,
@@ -179,6 +197,17 @@ export class GitHubAdapter implements CodeHostingAdapter {
 
     const pulls = await this.listOpenPullRequests(repo, signal);
     for (const p of pulls) events.push(pullRequestEvent(resource, p));
+
+    if (this.#closedPulls) {
+      const closed = await this.#http.getJson<GhPull[]>(
+        `${API}/repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=${CLOSED_PULLS}`,
+        signal,
+      );
+      // Dated by the closing: a later comment must not make it a new event.
+      for (const p of closed) {
+        events.push(pullRequestEvent(resource, toPullRequest({ ...p, updated_at: p.merged_at ?? p.closed_at ?? p.updated_at })));
+      }
+    }
 
     const head = await this.#http.getJson<GhCommit>(
       `${API}/repos/${repo}/commits/HEAD`,

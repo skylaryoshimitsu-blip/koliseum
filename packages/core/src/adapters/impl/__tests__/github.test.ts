@@ -80,6 +80,50 @@ describe("GitHubAdapter — normal response", () => {
   });
 });
 
+describe("GitHubAdapter — a client's connection", () => {
+  it("lists only the owners it covers, whatever the case", async () => {
+    const { fetch } = stubFetch([["/user/repos", {
+      body: [GH_REPO, { ...GH_REPO, id: 2, full_name: "Client-Org/shop" }, { ...GH_REPO, id: 3, full_name: "client-org-2/other" }],
+    }]]);
+    const repos = await new GitHubAdapter({ token: "t", fetch, owners: ["client-org"] }).listRepositories();
+    expect(repos.map((r) => r.fullName)).toEqual(["Client-Org/shop"]);
+  });
+
+  it("records closed and merged pull requests once, dated by the closing", async () => {
+    const at = async (updated_at: string) => {
+      const { fetch } = stubFetch([
+        ["/pulls?state=open", { body: [] }],
+        ["/pulls?state=closed", { body: [
+          { ...GH_PULL, number: 7, state: "closed", merged_at: "2026-12-20T01:00:00Z", closed_at: "2026-12-20T01:00:00Z", updated_at },
+          { ...GH_PULL, number: 8, state: "closed", merged_at: null, closed_at: "2026-12-21T01:00:00Z", updated_at },
+        ] }],
+        ["/commits/HEAD", { body: GH_COMMIT }],
+        ["/actions/runs", { body: { workflow_runs: [] } }],
+        ["/status", { body: { state: "success", statuses: [] } }],
+      ]);
+      const events = await new GitHubAdapter({ token: "t", fetch, closedPulls: true }).collectEvents(RESOURCE);
+      return events.filter((e) => e.type.startsWith("pull_request")).map((e) => [e.type, e.occurredAt, e.externalId]);
+    };
+    const first = await at("2026-12-21T02:00:00Z");
+    expect(first).toEqual([
+      ["pull_request.merged", "2026-12-20T01:00:00Z", "github:pr:12345:7:2026-12-20T01:00:00Z:merged"],
+      ["pull_request.closed", "2026-12-21T01:00:00Z", "github:pr:12345:8:2026-12-21T01:00:00Z:closed"],
+    ]);
+    expect(await at("2026-12-23T09:00:00Z")).toEqual(first);
+  });
+
+  it("does not ask for closed pull requests anywhere else", async () => {
+    const { fetch, calls } = stubFetch([
+      ["/pulls?state=open", { body: [] }],
+      ["/commits/HEAD", { body: GH_COMMIT }],
+      ["/actions/runs", { body: { workflow_runs: [] } }],
+      ["/status", { body: { state: "success", statuses: [] } }],
+    ]);
+    await new GitHubAdapter({ token: "t", fetch }).collectEvents(RESOURCE);
+    expect(JSON.stringify(calls)).not.toContain("state=closed");
+  });
+});
+
 describe("GitHubAdapter — empty account", () => {
   it("returns no repositories and no events, without throwing", async () => {
     const { fetch } = stubFetch([["/user/repos", { body: [] }]]);

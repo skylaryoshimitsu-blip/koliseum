@@ -129,10 +129,15 @@ function hostOf(url) {
 var API = "https://api.github.com";
 var PAGE = 100;
 var MAX_PAGES = 10;
+var CLOSED_PULLS = 30;
 var GitHubAdapter = class {
   id = "github";
   #http;
+  #owners;
+  #closedPulls;
   constructor(options) {
+    this.#owners = options.owners?.length ? new Set(options.owners.map((o) => o.toLowerCase())) : null;
+    this.#closedPulls = options.closedPulls ?? false;
     this.#http = new HttpClient({
       ...options,
       extraHeaders: {
@@ -155,6 +160,7 @@ var GitHubAdapter = class {
         signal
       );
       for (const r of batch) {
+        if (this.#owners && !this.#owners.has(r.full_name.split("/")[0].toLowerCase())) continue;
         out.push({
           externalId: String(r.id),
           fullName: r.full_name,
@@ -220,6 +226,15 @@ var GitHubAdapter = class {
     const events = [];
     const pulls = await this.listOpenPullRequests(repo, signal);
     for (const p of pulls) events.push(pullRequestEvent(resource, p));
+    if (this.#closedPulls) {
+      const closed = await this.#http.getJson(
+        `${API}/repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=${CLOSED_PULLS}`,
+        signal
+      );
+      for (const p of closed) {
+        events.push(pullRequestEvent(resource, toPullRequest({ ...p, updated_at: p.merged_at ?? p.closed_at ?? p.updated_at })));
+      }
+    }
     const head = await this.#http.getJson(
       `${API}/repos/${repo}/commits/HEAD`,
       signal
@@ -699,6 +714,7 @@ var toConnection = (r) => ({
   label: r.label,
   ownerKind: r.owner_kind,
   clientName: r.client_name,
+  owners: r.owners ?? null,
   secretName: r.secret_name,
   status: r.status,
   expiresAt: r.expires_at,
@@ -1798,12 +1814,15 @@ function timeSpent(runs, mixed, forClient) {
 async function pullRequests(runs, store, secret) {
   const links = runs.flatMap((r) => r.pullRequests.map((p) => ({ repo: r.repo ?? "", ...p }))).sort((a, b) => a.repo.localeCompare(b.repo) || (a.number ?? 0) - (b.number ?? 0));
   if (links.length === 0) return [];
-  const tokens = (await store.listConnections()).filter((c) => c.provider === "github").map((c) => secret(c.secretName)).filter((t) => t !== void 0);
+  const connections = (await store.listConnections()).filter((c) => c.provider === "github");
   const signal = AbortSignal.timeout(LOOKUP_TIMEOUT_MS4);
   return await Promise.all(links.map(async ({ repo, number, url }) => {
     let found = null;
-    for (const token of tokens) {
+    const owner = repo.split("/")[0].toLowerCase();
+    for (const c of connections) {
       if (found || number === void 0) break;
+      const token = secret(c.secretName);
+      if (!token || c.owners && !c.owners.some((o) => o.toLowerCase() === owner)) continue;
       found = await new GitHubAdapter({ token }).getPullRequest(repo, number, signal).catch(() => null);
     }
     return `#${number ?? "?"} ${found ? `${found.title} (${found.state})` : "(could not be read from GitHub)"}` + (url ? `: ${url}` : "");
@@ -2076,8 +2095,13 @@ async function recomputeHealth(store, connections, now) {
 }
 function adapterFor(connection, token) {
   switch (connection.provider) {
+    // No webhook can be added to a client's repos, so the sync looks for merges.
     case "github":
-      return new GitHubAdapter({ token });
+      return new GitHubAdapter({
+        token,
+        owners: connection.owners,
+        closedPulls: connection.ownerKind === "client"
+      });
     case "vercel":
       return new VercelAdapter({ token });
     case "supabase":

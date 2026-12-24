@@ -31,7 +31,7 @@ const event = (o: Partial<StoredEvent> = {}): StoredEvent => ({
 
 const connection = (o: Partial<Connection> = {}): Connection => ({
   id: "c1", provider: "github", label: "Golden GitHub", ownerKind: "own",
-  clientName: null, secretName: "S", status: "ok", expiresAt: null,
+  clientName: null, owners: null, secretName: "S", status: "ok", expiresAt: null,
   lastOkAt: null, ...o,
 });
 
