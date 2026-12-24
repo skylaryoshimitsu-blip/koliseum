@@ -4,8 +4,7 @@
  *   POST /pull-request   { approval: uuid, url: string }               -> TaskPull
  *   POST /pull-request   { approval: uuid, url: string, merge: sha }   -> MergeResult
  *
- * Merging is the one thing Koliseum writes to GitHub, and it happens only when
- * the owner confirms it on the task's page. The caller's own sign-in is the
+ * A merge happens only when the owner confirms it on the task's page. The caller's own sign-in is the
  * authentication, as in chat: it is handed to begin_merge, and the database
  * checks that it is the owner with the second factor and that this pull request
  * may be merged. The service key cannot stand in for it, so nothing that runs by

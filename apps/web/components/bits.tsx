@@ -205,3 +205,7 @@ export function RunList(
     </ul>
   );
 }
+
+/** The main button of a panel, and the ones beside it. */
+export const SOLID = "rounded-[8px] border-0 bg-accent px-3.5 py-2 text-[13px] font-semibold text-ground disabled:opacity-50";
+export const QUIET = "rounded-[8px] border border-line bg-transparent px-3.5 py-2 text-[13px] text-ink disabled:opacity-50";

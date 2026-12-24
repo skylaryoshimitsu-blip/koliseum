@@ -6,11 +6,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import type { MergeResult, PullView, RunStatus, TaskAgentRow, TaskPull } from "@koliseum/core";
 import { isBusy, progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
-import { Panel, RunStatusDot } from "./bits.tsx";
+import { Panel, QUIET, RunStatusDot, SOLID } from "./bits.tsx";
 import { Markdown } from "./markdown.tsx";
 import { requestChanges } from "@/app/actions.ts";
-import { createClient } from "@/lib/supabase/client.ts";
-import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/env.ts";
+import { callFunction, wordsOf } from "@/lib/call-function.ts";
 
 export function Task({ task }: { task: TaskAgentRow }) {
   useAgentRecheck([progressOf(task)]);
@@ -57,25 +56,6 @@ const CHECK: Record<PullView["checks"][number]["conclusion"], { says: string; do
 const LOOK_MS = 8_000;
 const LOOKS = 100;
 
-async function ask<T>(body: Record<string, string>): Promise<T> {
-  const { data: { session } } = await createClient().auth.getSession();
-  const response = await fetch(`${SUPABASE_URL}/functions/v1/pull-request`, {
-    method: "POST",
-    headers: {
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      authorization: `Bearer ${session?.access_token ?? ""}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  const answer = await response.json().catch(() => null) as (T & { error?: string }) | null;
-  if (!response.ok || !answer) throw new Error(answer?.error ?? "That did not go through. Try again.");
-  return answer;
-}
-
-const wordsOf = (e: unknown) =>
-  e instanceof Error && !(e instanceof TypeError) ? e.message : "Koliseum could not be reached. Try again.";
-
 function Pull({ approval, url, number, busy, finished, unsent }: {
   approval: string; url: string; number: number;
   /** An agent on this task may still push to it. */
@@ -93,7 +73,7 @@ function Pull({ approval, url, number, busy, finished, unsent }: {
 
   const look = useCallback(async () => {
     try {
-      setPull(await ask<TaskPull>({ approval, url }));
+      setPull(await callFunction<TaskPull>("pull-request", { approval, url }));
       setError(null);
     } catch (e) {
       setError(wordsOf(e));
@@ -112,7 +92,7 @@ function Pull({ approval, url, number, busy, finished, unsent }: {
     setStep("merging");
     let said: string | null = null;
     try {
-      const result = await ask<MergeResult>({ approval, url, merge: sha });
+      const result = await callFunction<MergeResult>("pull-request", { approval, url, merge: sha });
       if (result.state !== "merged") said = result.error;
     } catch (e) {
       said = wordsOf(e);
@@ -258,6 +238,3 @@ function Landed({ live, waited }: { live: PullView["live"]; waited: boolean }) {
     </span>
   );
 }
-
-const SOLID = "rounded-[8px] border-0 bg-accent px-3.5 py-2 text-[13px] font-semibold text-ground disabled:opacity-50";
-const QUIET = "rounded-[8px] border border-line bg-transparent px-3.5 py-2 text-[13px] text-ink disabled:opacity-50";
