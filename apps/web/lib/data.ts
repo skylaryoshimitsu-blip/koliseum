@@ -47,7 +47,7 @@ export async function loadHome(): Promise<HomeData> {
       // Pending gates, with the repo/branch of the run that raised each, or its task's project.
       supabase
         .from("approvals")
-        .select("*, runs(repo, branch), tasks(projects(name))")
+        .select("*, runs(repo, branch), tasks(agent_id, projects(name))")
         .eq("decision", "pending")
         .order("created_at", { ascending: false }),
       supabase.from("automations").select("id, name"),
@@ -92,13 +92,14 @@ export async function loadHome(): Promise<HomeData> {
     approvals: (approvals.data ?? []).map((row): ApprovalView => {
       const { runs: run, tasks: task, ...approvalRow } = row as ApprovalRow & {
         runs: { repo: string | null; branch: string | null } | null;
-        tasks: { projects: { name: string } | null } | null;
+        tasks: { agent_id: string | null; projects: { name: string } | null } | null;
       };
       return {
         approval: toApproval(approvalRow as ApprovalRow),
         repo: run?.repo ?? null,
         branch: run?.branch ?? null,
         project: task?.projects?.name ?? null,
+        scheduled: Boolean(task?.agent_id),
       };
     }),
   };
