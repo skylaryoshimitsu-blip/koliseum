@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { startSession } from "../start-session.ts";
+import { startSession, taskText } from "../start-session.ts";
 
 const FIRE_URL = "https://api.anthropic.com/v1/claude_code/routines/trig_abc/fire";
 const started = { type: "routine_fire", claude_code_session_id: "session_1", claude_code_session_url: "https://claude.ai/code/session_1" };
@@ -54,5 +54,19 @@ describe("startSession", () => {
       expect(await result).toMatchObject({ ok: false, mayHaveStarted: true });
       expect(fetch).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+describe("taskText", () => {
+  const task = { repo: "me/bakery", title: "Opening hours", spec: "Show the hours.", changes: null, pull_url: null };
+
+  it("gives a new task its spec", () => {
+    expect(taskText(task)).toBe("Repo: me/bakery\nTask: Opening hours\n\nShow the hours.");
+  });
+
+  it("names the pull request to carry on with, and puts the changes before the spec", () => {
+    const text = taskText({ ...task, changes: "Use a 24-hour clock.", pull_url: "https://github.com/me/bakery/pull/7" });
+    expect(text).toContain("\nContinue pull request: https://github.com/me/bakery/pull/7\n");
+    expect(text.indexOf("Use a 24-hour clock.")).toBeLessThan(text.indexOf("Show the hours."));
   });
 });

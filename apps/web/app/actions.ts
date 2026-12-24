@@ -107,6 +107,24 @@ export async function startAgent(approvalId: string): Promise<ActionResult> {
   return { ok: true };
 }
 
+/** Asks the agent on a task to stop. It does so after the action it is in the middle of. */
+export async function stopAgent(approvalId: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("stop_agent", { approval: approvalId });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/");
+  return { ok: true };
+}
+
+/** Sends a pull request back: a new agent carries on with it. */
+export async function requestChanges(approvalId: string, url: string, changes: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("request_changes", { approval: approvalId, url, changes });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/");
+  return { ok: true };
+}
+
 /** Puts a card away without doing anything. */
 export async function dismissChatAction(cardId: string): Promise<ActionResult> {
   const supabase = await createClient();

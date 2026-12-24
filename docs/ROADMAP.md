@@ -58,7 +58,7 @@ The chat model gets tools that act on Koliseum itself, through the model-provide
 ## Phase 5: Full agent tasks
 
 **Status: in progress.** Step 1 (all DRSCC repos visible) is live. Step 2 (a page
-per task with a Merge button) is built. Next: Stop and Ask for changes, agents on client
+per task with a Merge button) is live. Step 3 (Stop and Ask for changes) is built. Next: agents on client
 projects, agent lessons on Home, then the exit test.
 
 Pilot: this line was added by a Claude Code session that Koliseum started.

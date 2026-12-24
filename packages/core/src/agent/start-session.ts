@@ -6,6 +6,27 @@
  * says so, because the session may have started all the same.
  */
 
+export interface AgentTask {
+  repo: string;
+  title: string;
+  /** The approved spec. */
+  spec: string | null;
+  /** What Golden asked to change, on the pull request in pull_url. Both or neither. */
+  changes: string | null;
+  pull_url: string | null;
+}
+
+/**
+ * What a session is told. The scheduled task's saved instructions say what
+ * "Continue pull request" means, so change both together.
+ */
+export function taskText({ repo, title, spec, changes, pull_url }: AgentTask): string {
+  const head = `Repo: ${repo}\nTask: ${title}\n`;
+  if (!changes) return `${head}\n${spec ?? ""}`;
+  return `${head}Continue pull request: ${pull_url}\n\nChanges to make now:\n${changes}\n\n` +
+    `The approved spec it was built from, for reference:\n${spec ?? "(none was written down)"}`;
+}
+
 export interface StartSessionInput {
   /** The scheduled task's own address, from its API trigger. */
   fireUrl: string;

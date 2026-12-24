@@ -19,7 +19,7 @@ import { stopReply } from "@/app/actions.ts";
 import type { ChatData } from "@/lib/shapes.ts";
 import { createClient } from "@/lib/supabase/client.ts";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/env.ts";
-import { useAgentRecheck } from "./agent-work.tsx";
+import { progressOf, useAgentRecheck } from "./agent-work.tsx";
 import { ChatCard } from "./chat-card.tsx";
 import { DraftFiles, prepareFile, SentFiles, uploadFile, type DraftFile, type ShownFile } from "./chat-files.tsx";
 import { ChatList } from "./chat-list.tsx";
@@ -82,7 +82,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
     const timer = setInterval(() => router.refresh(), RECHECK_MS);
     return () => clearInterval(timer);
   }, [unfinished, router]);
-  useAgentRecheck([...cards, ...agents].map((a) => a.agent_progress));
+  useAgentRecheck([...cards.map((c) => c.agent_progress), ...agents.map(progressOf)]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });

@@ -4,11 +4,11 @@
  * It exists because the scheduled task's token lives only in this project's
  * function secrets. It is deployed with verify_jwt off and does its own check:
  * the caller must present x-engine-secret, compared inside the database like
- * engine-tick's. confirm_chat_action calls it, with the id of a start it has
- * recorded; what the session is told comes from that row, never from the caller.
+ * engine-tick's. start_agent and request_changes call it, with the id of a start
+ * they have recorded; what the session is told comes from that row, never from the caller.
  */
 
-import { startSession } from "../../../packages/core/src/agent/start-session.ts";
+import { startSession, taskText, type AgentTask } from "../../../packages/core/src/agent/start-session.ts";
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== "POST") return json(405, { ok: false, error: "POST only" });
@@ -29,11 +29,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const claimed = await rpc(url, serviceKey, "claim_agent_start", { start: body.start });
   if (!claimed.ok) return json(502, { ok: false, error: `claim_agent_start ${claimed.status}` });
-  const work = (await claimed.json()) as { repo: string; title: string; spec: string } | null;
+  const work = (await claimed.json()) as AgentTask | null;
   if (!work) return json(409, { ok: false, error: "no such start, or it was already used" });
 
   const result = fireUrl && token
-    ? await startSession({ fireUrl, token, task: `Repo: ${work.repo}\nTask: ${work.title}\n\n${work.spec}` })
+    ? await startSession({ fireUrl, token, task: taskText(work) })
     : { ok: false as const, mayHaveStarted: false, error: "AGENT_BUILDER_FIRE_URL or AGENT_BUILDER_TOKEN is not set" };
   console.log(`agent-start: ${body.start} ${result.ok ? `started ${result.sessionId}` : result.error}`);
 

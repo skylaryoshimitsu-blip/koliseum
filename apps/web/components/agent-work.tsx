@@ -7,12 +7,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { AgentProgress, AgentState, RunStatus, TaskAgentRow } from "@koliseum/core";
 import { RunStatusDot } from "./bits.tsx";
-import { startAgent } from "@/app/actions.ts";
+import { startAgent, stopAgent, type ActionResult } from "@/app/actions.ts";
 
-const PROGRESS: Record<AgentProgress, { says: string; dot: RunStatus }> = {
+const PROGRESS: Record<AgentProgress | "stopping", { says: string; dot: RunStatus }> = {
   starting: { says: "Starting…", dot: "running" },
   started: { says: "Started", dot: "running" },
   running: { says: "Working on it", dot: "running" },
+  stopping: { says: "Stopping. It finishes the action it is in the middle of first.", dot: "running" },
   succeeded: { says: "Finished", dot: "succeeded" },
   failed: { says: "Could not finish", dot: "failed" },
   cancelled: { says: "Stopped early", dot: "cancelled" },
@@ -22,12 +23,21 @@ const PROGRESS: Record<AgentProgress, { says: string; dot: RunStatus }> = {
   unclear: { says: "It may have started. Look in Claude Code before trying again.", dot: "stale" },
 };
 
+const BUSY: (AgentProgress | null)[] = ["starting", "started", "running"];
+export const isBusy = (task: TaskAgentRow) => BUSY.includes(task.agent_progress);
+
+/** How the latest agent on a task is doing, or that it was told to stop. */
+export const progressOf = (task: TaskAgentRow) =>
+  task.stop_requested_at && isBusy(task) ? "stopping" as const : task.agent_progress;
+
 /**
  * An agent that was started: how it is doing, its session and its pull requests.
  * With a task, those are reached through its page, where they can be merged.
  */
-export function AgentWork({ work, task }: { work: AgentState; task: string | null }) {
-  const { says, dot } = PROGRESS[work.agent_progress ?? "starting"];
+export function AgentWork({ work, task, progress = work.agent_progress }: {
+  work: AgentState; task: string | null; progress?: AgentProgress | "stopping" | null;
+}) {
+  const { says, dot } = PROGRESS[progress ?? "starting"];
   const session = work.session_url ?? (work.agent_progress === "unclear" ? "https://claude.ai/code" : null);
   return (
     <span role="status" className="flex gap-2 text-[13px]">
@@ -37,7 +47,9 @@ export function AgentWork({ work, task }: { work: AgentState; task: string | nul
         {work.agent_error ? <span className="block text-bad">{work.agent_error}</span> : null}
         {work.run_summary ? <span className="block whitespace-pre-line">{work.run_summary}</span> : null}
         <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 empty:hidden">
-          {task && work.prs?.length ? <Link href={`/tasks/${task}#pull-request`} className="font-semibold">Review and merge</Link> : null}
+          {!task ? null : work.prs?.length && !BUSY.includes(work.agent_progress)
+            ? <Link href={`/tasks/${task}#pull-request`} className="font-semibold">Review and merge</Link>
+            : <Link href={`/tasks/${task}`} className="font-semibold">See the task</Link>}
           {work.prs?.map((pr) => <a key={pr.url} href={pr.url} target="_blank" rel="noreferrer">Pull request {pr.number}</a>)}
           {session ? <a href={session} target="_blank" rel="noreferrer">Open Claude Code</a> : null}
         </span>
@@ -57,11 +69,20 @@ export function TaskAgent({ task, onItsPage = false }: { task: TaskAgentRow; onI
   const [error, setError] = useState<string | null>(null);
   const { agent_progress: progress, agent_repo: repo, task_status: status } = task;
   if (!repo) return <p className="m-0 text-[12px] text-muted">Agents cannot be started for this project from here.</p>;
-  const canStart = status !== "done" && status !== "cancelled" &&
-    (!progress || !["starting", "started", "running", "succeeded"].includes(progress));
+  const act = (doIt: () => Promise<ActionResult>) => {
+    setError(null);
+    start(async () => {
+      const result = await doIt();
+      if (!result.ok) setError(result.error ?? "That did not go through. Try again.");
+      router.refresh();
+    });
+  };
+  // With a pull request there, the way on is Ask for changes, not starting over.
+  const canStart = !task.prs?.length && status !== "done" && status !== "cancelled" &&
+    (!progress || !(isBusy(task) || progress === "succeeded"));
   return (
     <div className="flex flex-col items-start gap-2">
-      {progress ? <AgentWork work={task} task={onItsPage ? null : task.approval_id} /> : null}
+      {progress ? <AgentWork work={task} task={onItsPage ? null : task.approval_id} progress={progressOf(task)} /> : null}
       {status === "done" && !onItsPage
         ? <p className="m-0 text-[12px] text-good">Merged. This task is done. <Link href={`/tasks/${task.approval_id}`}>See it</Link></p> : null}
       {canStart ? (
@@ -70,19 +91,22 @@ export function TaskAgent({ task, onItsPage = false }: { task: TaskAgentRow; onI
           <button
             type="button"
             disabled={busy}
-            onClick={() => {
-              setError(null);
-              start(async () => {
-                const result = await startAgent(task.approval_id);
-                if (!result.ok) setError(result.error ?? "That did not go through. Try again.");
-                router.refresh();
-              });
-            }}
+            onClick={() => act(() => startAgent(task.approval_id))}
             className="rounded-[8px] border-0 bg-accent px-3.5 py-2 text-[13px] font-semibold text-ground disabled:opacity-50"
           >
             {busy ? "Starting…" : progress ? "Start another agent" : "Start an agent"}
           </button>
         </>
+      ) : null}
+      {isBusy(task) && !task.stop_requested_at ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => act(() => stopAgent(task.approval_id))}
+          className="rounded-[8px] border border-line-strong bg-transparent px-3.5 py-2 text-[13px] text-ink disabled:opacity-50"
+        >
+          {busy ? "Stopping…" : "Stop"}
+        </button>
       ) : null}
       {error ? <p role="alert" className="m-0 text-[12px] text-bad">{error}</p> : null}
     </div>
@@ -90,12 +114,14 @@ export function TaskAgent({ task, onItsPage = false }: { task: TaskAgentRow; onI
 }
 
 const STARTING_MS = 2_000;
+const STOPPING_MS = 5_000;
 const WORKING_MS = 20_000;
 
 /** Looks again while an agent is on its way or working. */
-export function useAgentRecheck(progress: (AgentProgress | null)[]) {
+export function useAgentRecheck(progress: (AgentProgress | "stopping" | null)[]) {
   const router = useRouter();
   const every = progress.includes("starting") ? STARTING_MS
+    : progress.includes("stopping") ? STOPPING_MS
     : progress.some((p) => p === "started" || p === "running") ? WORKING_MS : null;
   useEffect(() => {
     if (!every) return;
