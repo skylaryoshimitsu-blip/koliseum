@@ -330,7 +330,7 @@ function WaitingOnYou({ approvals, agents, at }: { approvals: ApprovalView[]; ag
                 <span className="rounded-[5px] border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">
                   Approved spec
                 </span>
-                <span className="text-[13px] font-medium">{t.title}</span>
+                <Link href={`/tasks/${t.approval_id}`} className="text-[13px] font-medium">{t.title}</Link>
                 <span className="ml-auto text-[11px] text-faint">{sinceWords(t.changed_at, at)}</span>
               </div>
               {t.project ? <p className="mt-1 mb-2 text-[11px] text-faint">{t.project}</p> : null}

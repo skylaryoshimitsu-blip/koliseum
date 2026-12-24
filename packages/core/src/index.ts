@@ -9,3 +9,4 @@ export * from "./view/automations.ts";
 export * from "./view/brief.ts";
 export * from "./view/warnings.ts";
 export * from "./chat/index.ts";
+export type { MergeResult, PullView } from "./agent/pull-request.ts";

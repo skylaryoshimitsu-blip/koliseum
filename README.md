@@ -76,9 +76,12 @@ tests without touching the network or really waiting out a rate limit.
 | GitHub | GET | `/repos/{repo}/commits/HEAD` |
 | GitHub | GET | `/repos/{repo}/actions/runs?head_sha={sha}&per_page=10` |
 | GitHub | GET | `/repos/{repo}/commits/{sha}/status` |
+| GitHub | GET | `/repos/{repo}/pulls/{number}` |
+| GitHub | **PUT** | `/repos/{repo}/pulls/{number}/merge` (`pull-request` only, on Golden's confirm) |
 | Vercel | GET | `/v2/user` |
 | Vercel | GET | `/v10/projects?limit=100[&from=N][&teamId=…]` |
 | Vercel | GET | `/v7/deployments?projectId={id}&limit=N[&target=…][&teamId=…]` |
+| Vercel | GET | `/v13/deployments/{id}` |
 | Vercel | GET | `/v9/projects/{id}/env` (variable **names** only) |
 | Supabase | GET | `/v1/projects` |
 | Supabase | GET | `/v1/projects/{ref}/advisors/security` |
@@ -256,6 +259,25 @@ one of its pull requests is merged.
 
 The scheduled task has only agent-kit attached: a session that starts with several
 repos loads no hooks, so it would not be logged. It adds the task's repo itself.
+
+### Merging a pull request
+
+Each task has a page, `/tasks/{approval id}`: the spec, the agent, and its pull
+requests with their checks and preview. Merge is **the only thing Koliseum writes to
+GitHub**. `pull-request` does it, with `GITHUB_TOKEN_MERGE`, a token used for that one
+request; everything it reads, it reads with `GITHUB_TOKEN_OWN`.
+
+Only Golden can merge, because the function hands the caller's own sign-in to
+`begin_merge`, which wants the owner with the second factor. The service key does not
+pass, so no automation, chat reply or agent session can. `task_pull` decides what may be merged: a
+pull request reported by an agent started on that task, in a repo from `agent_repos`,
+never a client's. The request names the commit that was on the page, and GitHub refuses
+if the branch has moved. A failed or running check, a draft or a conflict stops it;
+GitHub itself is the way around that. Each attempt is a row in `merges`.
+
+Vercel's check on a commit links to its deployment, which is where the preview address
+and, on the merged commit, "live" come from. Merging deploys what Vercel deploys: a
+migration or an Edge Function in the same pull request still has to be applied.
 
 ## Working rules
 

@@ -115,7 +115,7 @@ function words(card: ChatCardRow, spec: ChatSpecRow | undefined, task: TaskAgent
     return {
       heading: "Start an agent",
       effect: `Confirm ${startEffect(card.agent_repo)}`,
-      done: <AgentWork work={card} />,
+      done: <AgentWork work={card} task={card.approval_id} />,
     };
   }
   const gate = GATE[card.gate_type ?? "spec"];
