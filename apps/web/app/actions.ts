@@ -72,6 +72,21 @@ export async function organiseChat(chat: string, project: string | null, tags: s
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
+/** Files several chats under one project, or none. Each keeps its tags. */
+export async function moveChats(chats: string[], project: string | null): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("conversations").select("id, tags").in("id", chats.slice(0, 200));
+  if (error) return { ok: false, error: error.message };
+  const rows = data as { id: string; tags: string[] }[];
+  let failed = 0;
+  for (let i = 0; i < rows.length; i += 10) {
+    const done = await Promise.all(rows.slice(i, i + 10).map((c) =>
+      supabase.rpc("organise_chat", { conversation: c.id, project, tags: c.tags })));
+    failed += done.filter((r) => r.error).length;
+  }
+  return failed > 0 ? { ok: false, error: `${failed} of ${rows.length} could not be moved. Try again.` } : { ok: true };
+}
+
 /** Adds the project's context to a chat, takes a fresh copy, or removes it. */
 export async function setChatContext(chat: string, include: boolean): Promise<ActionResult> {
   const supabase = await createClient();
