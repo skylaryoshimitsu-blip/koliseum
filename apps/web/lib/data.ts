@@ -17,6 +17,7 @@ import { createClient } from "./supabase/server.ts";
 import {
   AGENT_TASK_DAYS, EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
   type AgentsData, type ApprovalView, type AutomationsData, type ChatData, type HomeData, type ProjectDetail,
+  type UnfinishedProject,
 } from "./shapes.ts";
 import type { Connection, Project, SyncState } from "@koliseum/core";
 
@@ -47,7 +48,7 @@ export async function loadHome(): Promise<HomeData> {
       // Pending gates, with the repo/branch of the run that raised each, or its task's project.
       supabase
         .from("approvals")
-        .select("*, runs(repo, branch), tasks(agent_id, projects(name))")
+        .select("*, runs(repo, branch), tasks(agent_id, projects(name)), new_projects(id)")
         .eq("decision", "pending")
         .order("created_at", { ascending: false }),
       supabase.from("automations").select("id, name"),
@@ -90,16 +91,17 @@ export async function loadHome(): Promise<HomeData> {
     syncStates: (syncStates.data ?? []).map((r) => toSyncState(r as SyncStateRow)),
     runs: (runs.data ?? []).map((r) => toRun(r as RunRow)),
     approvals: (approvals.data ?? []).map((row): ApprovalView => {
-      const { runs: run, tasks: task, ...approvalRow } = row as ApprovalRow & {
+      const { runs: run, tasks: task, new_projects: made, ...approvalRow } = row as ApprovalRow & {
         runs: { repo: string | null; branch: string | null } | null;
         tasks: { agent_id: string | null; projects: { name: string } | null } | null;
+        new_projects: { id: string }[] | null;
       };
       return {
         approval: toApproval(approvalRow as ApprovalRow),
         repo: run?.repo ?? null,
         branch: run?.branch ?? null,
         project: task?.projects?.name ?? null,
-        scheduled: Boolean(task?.agent_id),
+        scheduled: Boolean(task?.agent_id || made?.length),
       };
     }),
   };
@@ -185,6 +187,14 @@ export async function loadAgents(): Promise<AgentsData> {
     agents: rows.map((r) => ({ ...r, last: jobs.find((j) => j.approval_id === r.last_approval_id) ?? null })),
     projects: (projects.data ?? []) as AgentsData["projects"],
   };
+}
+
+/** The new project that stopped halfway, if there is one. */
+export async function loadUnfinishedProject(): Promise<UnfinishedProject | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.from("new_projects").select("name, kind, about, error")
+    .in("state", ["creating", "stopped"]).order("tried_at", { ascending: false }).limit(1);
+  return (data?.[0] ?? null) as UnfinishedProject | null;
 }
 
 export interface ShellData {

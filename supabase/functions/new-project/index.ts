@@ -1,0 +1,295 @@
+// GENERATED FILE — DO NOT EDIT.
+//
+// Built from apps/engine/src/new-project.ts and the packages/core jobs and adapters
+// it imports. Editing this file directly will be undone by the next build.
+//
+// To change it, edit apps/engine/src/new-project.ts (or the core jobs and
+// adapters), then regenerate from the repo root:
+//
+//     pnpm build:engine
+//
+// It is committed rather than built on deploy so that what Supabase runs is
+// exactly what was reviewed on the branch.
+
+
+// ../../packages/core/src/adapters/impl/http.ts
+var AdapterAuthError = class extends Error {
+  status;
+  constructor(status, message) {
+    super(message);
+    this.name = "AdapterAuthError";
+    this.status = status;
+  }
+};
+var AdapterRateLimitError = class extends Error {
+  retryAfterMs;
+  constructor(retryAfterMs, message) {
+    super(message);
+    this.name = "AdapterRateLimitError";
+    this.retryAfterMs = retryAfterMs;
+  }
+};
+var AdapterHttpError = class extends Error {
+  status;
+  constructor(status, message) {
+    super(message);
+    this.name = "AdapterHttpError";
+    this.status = status;
+  }
+};
+var DEFAULT_MAX_RETRIES = 2;
+var DEFAULT_MAX_WAIT_MS = 3e4;
+function realSleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+function retryDelayMs(response, now) {
+  const retryAfter = response.headers.get("retry-after");
+  if (retryAfter !== null) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds)) return Math.max(0, seconds * 1e3);
+    const at = Date.parse(retryAfter);
+    if (Number.isFinite(at)) return Math.max(0, at - now);
+  }
+  const reset = response.headers.get("x-ratelimit-reset");
+  const remaining = response.headers.get("x-ratelimit-remaining");
+  if (reset !== null && (remaining === null || remaining === "0")) {
+    const at = Number(reset) * 1e3;
+    if (Number.isFinite(at)) return Math.max(0, at - now);
+  }
+  return null;
+}
+function isRateLimited(response) {
+  if (response.status === 429) return true;
+  if (response.status !== 403) return false;
+  return response.headers.get("x-ratelimit-remaining") === "0";
+}
+var HttpClient = class {
+  #token;
+  #fetch;
+  #sleep;
+  #maxRetries;
+  #maxWaitMs;
+  #extraHeaders;
+  constructor(options) {
+    this.#token = options.token;
+    this.#fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.#sleep = options.sleep ?? realSleep;
+    this.#maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+    this.#maxWaitMs = options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS;
+    this.#extraHeaders = options.extraHeaders ?? {};
+  }
+  /** GET a JSON body, retrying a rate limit a bounded number of times. */
+  async getJson(url, signal) {
+    let attempt = 0;
+    for (; ; ) {
+      const response = await this.#fetch(url, {
+        method: "GET",
+        headers: {
+          authorization: `Bearer ${this.#token}`,
+          accept: "application/json",
+          ...this.#extraHeaders
+        },
+        ...signal ? { signal } : {}
+      });
+      if (response.ok) return await response.json();
+      if (isRateLimited(response)) {
+        const delay = retryDelayMs(response, Date.now()) ?? 1e3;
+        if (attempt >= this.#maxRetries || delay > this.#maxWaitMs) {
+          throw new AdapterRateLimitError(
+            delay,
+            `rate limited by ${hostOf(url)}; giving up after ${attempt} retr${attempt === 1 ? "y" : "ies"}`
+          );
+        }
+        attempt += 1;
+        await this.#sleep(delay);
+        continue;
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new AdapterAuthError(
+          response.status,
+          `${hostOf(url)} rejected the token with ${response.status}`
+        );
+      }
+      throw new AdapterHttpError(
+        response.status,
+        `${hostOf(url)} returned ${response.status}`
+      );
+    }
+  }
+};
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "provider";
+  }
+}
+
+// ../../packages/core/src/agent/pull-request.ts
+var API = "https://api.github.com";
+var HEADERS = {
+  accept: "application/vnd.github+json",
+  "x-github-api-version": "2022-11-28",
+  "user-agent": "koliseum-engine"
+};
+
+// ../../packages/core/src/agent/new-project.ts
+var REPO_OWNER = "skylaryoshimitsu-blip";
+var VERCEL = "https://api.vercel.com";
+function slugOf(name) {
+  const slug = name.normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60).replace(/^-+|-+$/g, "");
+  return slug || null;
+}
+async function find(url, token, deps, extraHeaders = {}) {
+  try {
+    return await new HttpClient({ token, fetch: deps.fetch, extraHeaders }).getJson(url, deps.signal);
+  } catch (error) {
+    if (error instanceof AdapterHttpError && error.status === 404) return null;
+    throw error;
+  }
+}
+var findRepo = (slug, deps) => find(`${API}/repos/${REPO_OWNER}/${slug}`, deps.githubToken, deps, HEADERS);
+var findSite = (slug, deps) => find(`${VERCEL}/v9/projects/${slug}`, deps.vercelToken, deps);
+async function takenBy(slug, deps) {
+  const [repo, site] = await Promise.all([findRepo(slug, deps), findSite(slug, deps)]);
+  if (repo) return `You already have a GitHub repo called ${slug}. Pick another name.`;
+  return site ? `You already have a Vercel project called ${slug}. Pick another name.` : null;
+}
+async function post(url, token, body, deps, headers = {}) {
+  try {
+    const response = await (deps.fetch ?? fetch)(url, {
+      method: "POST",
+      redirect: "error",
+      headers: { ...headers, authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: deps.signal
+    });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  } catch {
+    return { status: 0, body: null };
+  }
+}
+var lookAgain = (look) => look.catch(() => null);
+async function createProject(slug, since, deps) {
+  const full = `${REPO_OWNER}/${slug}`;
+  const ours = (r) => r.private && r.full_name === full && Date.parse(r.created_at) >= Date.parse(since) - 6e4;
+  let repo;
+  try {
+    repo = await findRepo(slug, deps);
+  } catch {
+    return { error: "GitHub could not be read, so nothing was made. Try again." };
+  }
+  if (!repo) {
+    const made = await post(`${API}/user/repos`, deps.createToken, { name: slug, private: true, auto_init: true }, deps, HEADERS);
+    repo = made.status === 201 ? made.body : await lookAgain(findRepo(slug, deps));
+    if (!repo) {
+      if (made.status === 401) return { error: "GitHub did not accept GITHUB_TOKEN_CREATE. It may have expired." };
+      if (made.status === 403 || made.status === 404) return { error: "GITHUB_TOKEN_CREATE is not allowed to make repos. Give it the Repository creation permission, Read and write." };
+      return { error: `GitHub did not confirm the repo${made.status ? ` (it answered ${made.status})` : ""}. Try again.` };
+    }
+  }
+  if (!ours(repo)) return { error: `There is another GitHub repo at ${full}, so it was left alone.` };
+  const githubId = String(repo.id);
+  const linked = (p) => p.link?.type === "github" && `${p.link.org}/${p.link.repo}`.toLowerCase() === full.toLowerCase();
+  let site;
+  try {
+    site = await findSite(slug, deps);
+  } catch {
+    return { githubId, error: "The repo is made. Vercel could not be read, so its project is not. Try again." };
+  }
+  if (!site) {
+    const made = await post(`${VERCEL}/v11/projects`, deps.vercelToken, { name: slug, gitRepository: { type: "github", repo: full } }, deps);
+    site = made.status === 200 || made.status === 201 ? made.body : await lookAgain(findSite(slug, deps));
+    if (!site) {
+      const said = made.body?.error?.message;
+      return { githubId, error: "The repo is made, but not the Vercel project. " + (said ? `Vercel said: ${said.slice(0, 300)}` : "Vercel did not confirm it. Try again.") };
+    }
+  }
+  if (!linked(site)) return { githubId, error: `The repo is made. The Vercel project called ${slug} is not connected to it, so it was left alone.` };
+  return { githubId, vercelId: site.id };
+}
+
+// src/new-project.ts
+var CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
+  "access-control-allow-methods": "POST, OPTIONS"
+};
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  if (req.method !== "POST") return refuse(405, "POST only");
+  const url = Deno.env.get("SUPABASE_URL");
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !anonKey || !serviceKey) return refuse(503, "not configured");
+  const authorization = req.headers.get("authorization");
+  if (!authorization) return refuse(401, "Sign in first.");
+  const body = await req.json().catch(() => null);
+  const name = typeof body?.name === "string" ? body.name.trim() : "";
+  const about = typeof body?.about === "string" ? body.about.trim() : "";
+  const kind = body?.kind;
+  if (!name || !about || kind !== "zenyra" && kind !== "personal") return refuse(400, "Give the project a name and say what it should do.");
+  if (name.length > 60) return refuse(400, "That name is over 60 characters. Make it shorter.");
+  if (about.length > 1e4) return refuse(400, "That description is over 10,000 characters. Make it shorter.");
+  const slug = slugOf(name);
+  if (!slug) return refuse(400, "The name needs at least one letter or number from A to Z or 0 to 9.");
+  const repo = `${REPO_OWNER}/${slug}`;
+  const githubToken = Deno.env.get("GITHUB_TOKEN_OWN")?.trim();
+  const vercelToken = Deno.env.get("VERCEL_TOKEN_OWN")?.trim();
+  const createToken = Deno.env.get("GITHUB_TOKEN_CREATE")?.trim();
+  if (!githubToken || !vercelToken) return refuse(503, "GITHUB_TOKEN_OWN or VERCEL_TOKEN_OWN is not set.");
+  if (!createToken) return refuse(503, "GITHUB_TOKEN_CREATE is not set, so nothing can be made from here.");
+  const deps = { githubToken, vercelToken, signal: AbortSignal.timeout(6e4) };
+  const rpc = (fn, args, key, as) => fetch(`${url}/rest/v1/rpc/${fn}`, {
+    method: "POST",
+    headers: { apikey: key, authorization: as, "content-type": "application/json" },
+    body: JSON.stringify(args)
+  });
+  const notAllowed = async (fn, answer) => {
+    if (answer.status === 401 || answer.status === 403) return refuse(401, "Your sign-in has expired. Sign in again.");
+    const said = await answer.json().catch(() => ({}));
+    if (said.code === "P0001" && said.message) return refuse(409, said.message);
+    console.log(`new-project: ${fn} ${answer.status} ${said.code ?? ""}`);
+    return refuse(500, "That did not go through. Try again.");
+  };
+  const checked = await rpc("check_new_project", { name, repo }, anonKey, authorization);
+  if (!checked.ok) return await notAllowed("check_new_project", checked);
+  const [earlier] = await checked.json();
+  if (!earlier) {
+    try {
+      const taken = await takenBy(slug, deps);
+      if (taken) return refuse(409, taken);
+    } catch (error2) {
+      console.log(`new-project: checking the name: ${error2 instanceof Error ? error2.message : "failed"}`);
+      return refuse(502, "GitHub or Vercel could not be read, so nothing was made. Try again.");
+    }
+  }
+  if (body?.confirm !== true) return json(200, { name, repo, repoMade: earlier?.repo_made ?? false });
+  const begun = await rpc("begin_new_project", { name, kind, about, repo }, anonKey, authorization);
+  if (!begun.ok) return await notAllowed("begin_new_project", begun);
+  const row = await begun.json();
+  const { githubId, vercelId, error } = await createProject(slug, row.created_at, { ...deps, createToken });
+  console.log(`new-project: ${row.id} repo ${githubId ? "made" : "not made"}, site ${vercelId ? "made" : "not made"}`);
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const saved = await rpc("settle_new_project", {
+      made: row.id,
+      github_id: githubId ?? null,
+      vercel_id: vercelId ?? null,
+      error: error ?? null
+    }, serviceKey, `Bearer ${serviceKey}`).catch(() => null);
+    if (saved?.ok) {
+      const done = await saved.json();
+      return json(200, error ? { state: "stopped", repoMade: done.repo_made, error } : { state: "created", projectId: done.project_id, approvalId: done.approval_id, repo });
+    }
+    console.log(`new-project: ${row.id} not saved, ${saved?.status ?? "no answer"} (${attempt})`);
+  }
+  return json(200, {
+    state: "stopped",
+    repoMade: Boolean(githubId),
+    error: error ?? "Both were made, but Koliseum could not save them. Wait three minutes and try again: nothing is made twice."
+  });
+});
+var refuse = (status, error) => json(status, { error });
+function json(status, body) {
+  return new Response(JSON.stringify(body), { status, headers: { ...CORS, "content-type": "application/json" } });
+}
