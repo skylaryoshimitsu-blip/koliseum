@@ -134,7 +134,7 @@ export function Home({ data, now, email, signedInAt }: {
               <span className="text-[12px] text-faint">worked on in the last {ACTIVE_DAYS} days</span>
               <Link href="/projects/new" className="ml-auto text-[13px] font-semibold">New project</Link>
             </div>
-            {active.length > 0 ? <ProjectCards cards={active} at={at} /> : (
+            {active.length > 0 ? <ProjectCards cards={active} at={at} pearl /> : (
               <p className="m-0 rounded-[12px] border border-dashed border-line px-5 py-6 text-[13px] text-muted">
                 {cards.length === 0
                   ? "No projects yet. Make one, or group something from the tray above."
@@ -234,7 +234,7 @@ function WaitingOnYou({ approvals, agents, alerts, at }: {
 }) {
   return (
     <Panel
-      title="Waiting on you"
+      title="Waiting on you" className="pearl"
       action={approvals.length > 0
         ? <span className="text-[12px] text-faint">{approvals.length} pending</span>
         : null}

@@ -25,8 +25,8 @@ function usePager<T>(items: T[], size: number, all: string) {
   return { shown: items.slice(page * size, (page + 1) * size), pager };
 }
 
-/** Side by side both cards are the same size, whatever is in them. */
-const BESIDE = "min-w-0 lg:h-[530px]";
+/** Side by side on Home both cards are the same size, whatever is in them. */
+const BESIDE = "pearl min-w-0 lg:h-[530px]";
 const LIST = "min-h-0 overflow-y-auto";
 
 export function ActivityCard({ events, project, now, beside = false }: { events: StoredEvent[]; project?: string; now: string; beside?: boolean }) {

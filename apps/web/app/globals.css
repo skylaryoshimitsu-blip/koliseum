@@ -39,6 +39,31 @@ body {
   margin: 0;
 }
 
+/*
+ * A light card on Home: silver-white, letting a little of the page through, with
+ * dark text. Everything inside takes its colours from these.
+ */
+.pearl {
+  --color-ground: #ffffff;
+  --color-card: rgb(250 251 255 / 92%);
+  --color-card-raised: #ffffff;
+  --color-field: #ffffff;
+  --color-line: rgb(15 17 21 / 16%);
+  --color-line-strong: rgb(15 17 21 / 34%);
+  --color-ink: #000000;
+  --color-muted: #23272f;
+  --color-faint: #363c47;
+  --color-accent: #1a3fb0;
+  --color-accent-bright: #122c7d;
+  --color-good: #0a5c36;
+  --color-warn: #7a4300;
+  --color-bad: #a31515;
+  --color-warn-line: #c98a2b;
+  --color-bad-line: #cf4a4a;
+  color: var(--color-ink);
+  color-scheme: light;
+}
+
 /* In the base layer, so a colour set on a link itself wins. */
 @layer base {
   a {

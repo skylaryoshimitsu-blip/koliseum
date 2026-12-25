@@ -18,9 +18,6 @@ export function dollars(usd: number): string {
 }
 
 /** An address on the Chat screen that keeps what the list is showing. */
-export function chatHref(path: string, { query, project }: ChatFilter): string {
-  const params = new URLSearchParams();
-  if (query) params.set("q", query);
-  if (project) params.set("project", project);
-  return params.size ? `${path}?${params}` : path;
+export function chatHref(path: string, { query }: ChatFilter): string {
+  return query ? `${path}?${new URLSearchParams({ q: query })}` : path;
 }

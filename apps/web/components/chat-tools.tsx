@@ -14,7 +14,7 @@ import { clockWords } from "./bits.tsx";
 const FIELD = "min-w-0 rounded-[8px] border border-line-strong bg-field px-2 py-1 text-[12px] text-ink";
 const LINK = "border-0 bg-transparent p-0 text-[12px] text-accent hover:text-accent-bright disabled:opacity-50";
 
-/** Project, tags and project context of a saved chat. */
+/** The linked project, tags and project context of a saved chat. */
 export function ChatDetails({ chat, projects }: { chat: ConversationRow; projects: ShellProject[] }) {
   const router = useRouter();
   const [busy, start] = useTransition();
@@ -115,9 +115,9 @@ function ProjectPicker({ projects, value, disabled, onPick }: {
 }) {
   return (
     <label className="flex min-w-0 items-center gap-2">
-      Project
-      <select aria-label="Project" value={value ?? ""} disabled={disabled} onChange={(e) => onPick(e.target.value || null)} className={FIELD}>
-        <option value="">None</option>
+      Linked to
+      <select aria-label="Linked to" value={value ?? ""} disabled={disabled} onChange={(e) => onPick(e.target.value || null)} className={FIELD}>
+        <option value="">Nothing</option>
         {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
     </label>

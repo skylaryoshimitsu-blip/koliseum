@@ -126,6 +126,8 @@ export interface ChatData {
   /** Newest first, narrowed to the filter. */
   conversations: ChatListRow[];
   filter: ChatFilter;
+  /** The projects chats are kept in, by name. */
+  chatProjects: { id: string; name: string }[];
   /** The open one, or null on a new chat. */
   conversation: ConversationRow | null;
   messages: MessageRow[];

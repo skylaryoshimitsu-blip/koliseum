@@ -26,14 +26,14 @@ export function Projects({ cards, now }: { cards: ProjectCard[]; now: string }) 
   );
 }
 
-export function ProjectCards({ cards, at }: { cards: ProjectCard[]; at: Date }) {
+export function ProjectCards({ cards, at, pearl = false }: { cards: ProjectCard[]; at: Date; pearl?: boolean }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {cards.map((card) => (
         <Link
           key={card.project.id}
           href={`/projects/${card.project.id}`}
-          className={`flex flex-col gap-1.5 rounded-[12px] border bg-card p-3.5 text-ink hover:border-line-strong ${
+          className={`${pearl ? "pearl " : ""}flex flex-col gap-1.5 rounded-[12px] border bg-card p-3.5 text-ink hover:border-line-strong ${
             card.project.health === "failing"
               ? "border-bad-line"
               : card.project.health === "warning"

@@ -3,7 +3,7 @@
 import type { ChatListRow } from "./types.ts";
 
 export interface ChatFolder {
-  /** Null for the chats without a project. */
+  /** A chat project; null for the chats without one. */
   project: { id: string; name: string } | null;
   rows: ChatListRow[];
 }
@@ -15,7 +15,7 @@ export interface ChatFolder {
 export function chatFolders(rows: ChatListRow[], projects: { id: string; name: string }[]): ChatFolder[] {
   const folders = new Map<string | null, ChatFolder>();
   for (const row of rows) {
-    const project = projects.find((p) => p.id === row.project_id) ?? null;
+    const project = projects.find((p) => p.id === row.chat_project_id) ?? null;
     const folder = folders.get(project?.id ?? null) ?? { project, rows: [] };
     folder.rows.push(row);
     folders.set(project?.id ?? null, folder);

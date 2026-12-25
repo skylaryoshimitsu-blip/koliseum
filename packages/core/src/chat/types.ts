@@ -56,7 +56,10 @@ export interface ConversationRow {
   /** Where it was written: here, or in an imported export. */
   source: "koliseum" | ImportSource;
   model_id: string | null;
+  /** What it is about, out of the projects that are built: for context and specs. */
   project_id: string | null;
+  /** The chat project it is kept in. */
+  chat_project_id: string | null;
   tags: string[];
   /** What the model is told about the project, as it was when added. */
   context: string | null;
@@ -73,7 +76,6 @@ export interface ChatListRow extends Omit<ConversationRow, "context" | "context_
 /** What the chat list is narrowed to. */
 export interface ChatFilter {
   query: string;
-  project: string | null;
 }
 
 /** A reply that was sent to the agent as a spec, and the gate's decision. */
