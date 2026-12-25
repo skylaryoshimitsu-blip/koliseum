@@ -1,7 +1,7 @@
 /** Small shared pieces, so colour and wording stay consistent across sections. */
 
 import Link from "next/link";
-import type { Health, Provider, Run, RunStatus, RunView, Severity } from "@koliseum/core";
+import type { Health, Project, Provider, Run, RunStatus, RunView, Severity, StoredEvent } from "@koliseum/core";
 
 export const HEALTH_COLOUR: Record<Health, string> = {
   healthy: "text-good",
@@ -75,10 +75,25 @@ export function clockWords(iso: string, timeZone: string): string {
   });
 }
 
+const DATES: Record<string, Intl.DateTimeFormat> = {};
+/** "25 Dec, 14:07" in Manila, with the year once it is another one. */
+export function stampWords(iso: string, now: Date): string {
+  const at = new Date(iso);
+  const year = (d: Date) => d.toLocaleDateString("en-GB", { timeZone: "Asia/Manila", year: "numeric" });
+  const other = year(at) !== year(now);
+  const format = DATES[String(other)] ??= new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Manila", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+    ...(other ? { year: "numeric" } : {}),
+  });
+  return format.format(at);
+}
+
 export function Panel({
-  title, children, tone = "plain", action,
+  title, href, children, tone = "plain", action,
 }: {
   title: string;
+  /** Its own page, opened from the title. */
+  href?: string;
   children: React.ReactNode;
   tone?: "plain" | "warn";
   action?: React.ReactNode;
@@ -87,7 +102,9 @@ export function Panel({
   return (
     <section className={`rounded-[14px] border ${border} bg-card px-5 py-4.5`}>
       <div className="mb-2 flex items-center gap-2">
-        <h2 className="m-0 text-[15px] font-semibold">{title}</h2>
+        <h2 className="m-0 text-[15px] font-semibold">
+          {href ? <Link href={href} className="text-ink">{title} <span aria-hidden="true" className="text-accent">›</span></Link> : title}
+        </h2>
         {action ? <div className="ml-auto">{action}</div> : null}
       </div>
       {children}
@@ -167,7 +184,7 @@ export function RunList(
                     <span className="text-[11px] text-faint">unfiled</span>
                   ))
                 : null}
-              <span className="text-[11px] text-faint">{sinceWords(run.startedAt, now)}</span>
+              <span className="text-[11px] text-faint">{stampWords(run.startedAt, now)} · {sinceWords(run.startedAt, now)}</span>
               {run.status === "stale" ? (
                 <span className="text-[11px] text-warn">
                   Stale · last update {sinceWords(run.lastSeenAt, now)}
@@ -188,6 +205,29 @@ export function RunList(
                 </>
               ) : null}
               {run.summary ? <span className="block whitespace-pre-line text-faint">{run.summary}</span> : null}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Activity, newest first, with the project each belongs to where it is given. */
+export function EventList({ events, now }: { events: { event: StoredEvent; project?: Project | null }[]; now: Date }) {
+  if (events.length === 0) return <p className="m-0 text-[13px] text-muted">Nothing recorded yet.</p>;
+  return (
+    <ul className="m-0 flex list-none flex-col p-0">
+      {events.map(({ event: e, project }) => (
+        <li key={e.externalId} className="flex gap-3 border-b border-line py-2.5 text-[13px] last:border-b-0">
+          <SeverityDot severity={e.severity} />
+          <span className="min-w-0">
+            <span className="block [overflow-wrap:anywhere]">
+              {e.url ? <a href={e.url} target="_blank" rel="noreferrer" className="text-ink">{e.title}</a> : e.title}
+            </span>
+            <span className="text-[11px] text-faint">
+              {stampWords(e.occurredAt, now)} · {sinceWords(e.occurredAt, now)}
+              {project ? <> · <Link href={`/projects/${project.id}`}>{project.name}</Link></> : null}
             </span>
           </span>
         </li>

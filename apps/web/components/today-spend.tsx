@@ -55,7 +55,7 @@ function Row({ href, title, project, when }: { href: string | null; title: strin
   return (
     <li className="flex items-baseline gap-2">
       <span className="min-w-0 break-words">
-        {href ? <Link href={href}>{title}</Link> : title}
+        {href ? <Link href={href} className="text-ink">{title}</Link> : title}
         {project ? <span className="text-[12px] text-faint"> · {project}</span> : null}
       </span>
       {when ? <span className="ml-auto flex-none text-[12px] text-faint">{when}</span> : null}

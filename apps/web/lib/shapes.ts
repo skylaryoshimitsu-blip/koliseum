@@ -10,19 +10,23 @@ import type {
   AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState, ScheduledAgent, TaskAgentRow, TodayTask,
 } from "@koliseum/core";
 
-/** How many events the feed shows. */
-export const FEED_SIZE = 50;
+/** How many events and runs a card shows at a time, and their own pages. */
+export const EVENTS_SHOWN = 10;
+export const RUNS_SHOWN = 3;
+export const PAGE_SIZE = 25;
+
+/** How many events a project page loads to go through. */
+export const PROJECT_EVENTS = 50;
 
 /** How long Home keeps an approved task after its spec was approved or an agent last started. */
 export const AGENT_TASK_DAYS = 14;
 
-/** How many recent agent runs Home shows. */
-export const RUNS_LIMIT = 25;
+/** How many recent runs Home and a project page load to go through. */
+export const RUNS_WINDOW = 50;
 
 /**
- * How many recent events to load. The feed shows FEED_SIZE; the rest are what
- * the project cards count deploys and pull requests from. Phase 1 volume is
- * small enough for this; a longer history would want a database view.
+ * How many recent events Home loads to go through, and to count the deploys and
+ * pull requests on the project cards from. The Activity page has all of them.
  */
 export const EVENT_WINDOW = 500;
 
@@ -67,6 +71,21 @@ export interface AiSpend {
   /** Agent sessions. `priced` of the `sessions` have a cost. */
   agents: { usd: number; sessions: number; priced: number };
 }
+
+/** One page of a longer list. */
+export interface PageOf<T> {
+  rows: T[];
+  page: number;
+  pages: number;
+  total: number;
+}
+
+export interface EventView {
+  event: StoredEvent;
+  project: Project | null;
+}
+
+export type RunKind = "agent_session" | "automation";
 
 export interface AutomationsData {
   views: AutomationView[];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  connectionFlags, filterProjects, freshness, projectCards, projectForRun,
+  activeProjects, connectionFlags, filterProjects, freshness, projectCards, projectForRun,
   recentRuns, runsForProject, search,
   unassignedByProvider, EXPIRY_WARNING_DAYS, STALE_AFTER_MINUTES,
 } from "../home.ts";
@@ -349,5 +349,32 @@ describe("runsForProject", () => {
       run({ id: "u1", repo: "owner/ungrouped", startedAt: "2026-12-22T13:00:00Z" }),
     ];
     expect(runsForProject("p1", runs, resources, [p1, p2]).map((r) => r.id)).toEqual(["a2", "a1"]);
+  });
+});
+
+describe("activeProjects", () => {
+  const days = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
+  const named = (id: string, health: "healthy" | "warning" | "failing", ...seen: (string | null)[]) => ({
+    project: project({ id, name: id, health }),
+    resources: seen.map((lastActivityAt, i) => resource({ id: `${id}-${i}`, projectId: id, lastActivityAt })),
+  });
+  const show = (...all: ReturnType<typeof named>[]) =>
+    activeProjects(projectCards(all.map((a) => a.project), all.flatMap((a) => a.resources), [], NOW), NOW)
+      .map((c) => c.project.id);
+
+  it("shows what was worked on in the last days, newest work first", () => {
+    expect(show(
+      named("older", "healthy", days(5)), named("newest", "healthy", days(30), days(1)), named("quiet", "warning", days(8)),
+      named("never", "healthy", null), named("empty", "healthy"),
+    )).toEqual(["newest", "older"]);
+  });
+
+  it("puts failing projects first, however long ago they were worked on", () => {
+    expect(show(named("today", "healthy", days(0)), named("broken", "failing", days(90)), named("unknown", "failing")))
+      .toEqual(["broken", "unknown", "today"]);
+  });
+
+  it("counts exactly seven days as recent", () => {
+    expect(show(named("edge", "healthy", days(7)))).toEqual(["edge"]);
   });
 });

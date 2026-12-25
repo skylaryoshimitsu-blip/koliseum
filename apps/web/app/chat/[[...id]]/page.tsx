@@ -24,6 +24,7 @@ export default async function ChatPage({ params, searchParams }: PageProps<"/cha
 
   return (
     <Shell
+      fill
       projects={shellProjects(shell.projects)}
       engine={engineStatus(shell.connections, shell.syncStates, now)}
     >
