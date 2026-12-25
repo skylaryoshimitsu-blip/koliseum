@@ -42,6 +42,8 @@ export interface SessionState {
   needsSecondFactor: boolean;
   /** True when no verified factor exists yet, so one must be enrolled. */
   needsEnrolment: boolean;
+  /** How many authenticators work. Two when a replacement was left halfway. */
+  authenticators: number;
 }
 
 /**
@@ -55,7 +57,7 @@ export async function readSession(): Promise<SessionState> {
   if (!user) {
     return {
       email: null, userId: null, currentLevel: null, nextLevel: null,
-      needsSecondFactor: false, needsEnrolment: false,
+      needsSecondFactor: false, needsEnrolment: false, authenticators: 0,
     };
   }
 
@@ -72,5 +74,6 @@ export async function readSession(): Promise<SessionState> {
     needsSecondFactor:
       verified.length > 0 && aal?.currentLevel === "aal1" && aal?.nextLevel === "aal2",
     needsEnrolment: verified.length === 0,
+    authenticators: verified.length,
   };
 }

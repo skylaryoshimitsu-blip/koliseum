@@ -187,3 +187,20 @@ export async function dismissChatAction(cardId: string): Promise<ActionResult> {
   const { error } = await supabase.rpc("dismiss_chat_action", { action: cardId });
   return error ? { ok: false, error: error.message } : { ok: true };
 }
+
+/** Saves the settings given and leaves the others alone. */
+export async function saveSettings(change: { cap?: number; model?: string; name?: string }): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("save_settings", change);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function showChatModel(model: string, shown: boolean): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("show_chat_model", { model, shown });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: true };
+}

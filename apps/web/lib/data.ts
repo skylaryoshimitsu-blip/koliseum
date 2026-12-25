@@ -17,7 +17,7 @@ import {
 import { createClient } from "./supabase/server.ts";
 import {
   AGENT_TASK_DAYS, EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
-  type AgentsData, type ApprovalView, type AutomationsData, type ChatData, type HomeData, type ProjectDetail,
+  type AgentsData, type ApprovalView, type AutomationsData, type ChatData, type HomeData, type ProjectDetail, type SettingsData,
   type UnfinishedProject,
 } from "./shapes.ts";
 import type { Connection, Project, SyncState } from "@koliseum/core";
@@ -215,6 +215,29 @@ export async function loadAgents(): Promise<AgentsData> {
     agents: rows.map((r) => ({ ...r, last: jobs.find((j) => j.approval_id === r.last_approval_id) ?? null })),
     projects: (projects.data ?? []) as AgentsData["projects"],
     setups: (setups.data ?? []) as AgentsData["setups"],
+  };
+}
+
+export async function loadSettings(): Promise<SettingsData> {
+  const supabase = await createClient();
+  const [settings, models, providers, spend] = await Promise.all([
+    supabase.from("settings").select("key,value").in("key", ["chat_monthly_cap_usd", "chat_default_model", "owner_name"]),
+    supabase.from("chat_models").select("*").order("sort"),
+    supabase.from("model_providers").select("*").order("created_at").order("id"),
+    supabase.from("chat_spend").select("month_usd").maybeSingle(),
+  ]);
+  const values = Object.fromEntries(
+    ((settings.data ?? []) as { key: string; value: unknown }[]).map((s) => [s.key, s.value]),
+  );
+  return {
+    chat: settings.data && models.data && providers.data && spend.data ? {
+      capUsd: Number(values["chat_monthly_cap_usd"]),
+      spentUsd: Number((spend.data as { month_usd: number }).month_usd),
+      defaultModel: String(values["chat_default_model"]),
+      models: models.data as ChatModelRow[],
+      providers: providers.data as ModelProviderRow[],
+    } : null,
+    name: settings.data ? String(values["owner_name"] ?? "") : null,
   };
 }
 
