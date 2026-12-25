@@ -13,7 +13,7 @@ owner:
 timezone: Asia/Manila
 owner_email: ""
 
-prelaunch: true                      # no real users or data yet
+prelaunch: false                     # in daily use: changes to its live database or settings need Golden's OK
 
 repo:
   github: skylaryoshimitsu-blip/koliseum
