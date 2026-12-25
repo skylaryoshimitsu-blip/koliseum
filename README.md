@@ -412,6 +412,18 @@ and only as it was shown: agent-kit's rules and hooks run in every session. agen
 public, so pull requests from copies of it are ignored, and a lesson names its session only
 by a fingerprint, which `lesson_sources` turns back into the task and project.
 
+### Inbox
+
+Prospects to answer on LinkedIn (`/inbox`). Golden pastes what someone wrote, picks one
+of two answers, sends it by hand, and taps Sent, which logs it on the lead in Zenyra
+Pipeline. Koliseum sends nothing and stores none of it.
+
+The page calls Pipeline directly (`apps/web/lib/pipeline.ts`) with Golden's own sign-in.
+Pipeline checks that token with Koliseum's auth server, and that it is Golden's account
+with the second factor, so there is no shared secret. Pipeline accepts calls from the
+production address only, so previews of this page cannot load prospects.
+`NEXT_PUBLIC_PIPELINE_URL` points it elsewhere for local work.
+
 ## Working rules
 
 - **Never force-push.** Not `--force`, not `--force-with-lease`, in any spelling.

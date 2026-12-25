@@ -100,7 +100,8 @@ with one repair: Vercel refused the first try at making the database. The cause 
 
 ## Phase 7: Communication and prospecting inbox
 
-**Status: not started.**
+**Status: in progress.** Step 1, LinkedIn replies, is built. Next: reading email, then
+sending email replies.
 
 One inbox for email, Discord and prospect threads, linked to Zenyra Pipeline leads.
 Agents draft replies. Email can send itself only for categories Golden turns on.
