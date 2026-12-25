@@ -264,6 +264,38 @@ export async function switchDiscord(kind: NoticeKind, send: boolean): Promise<Ac
   return { ok: true };
 }
 
+export async function switchAlert(kind: NoticeKind, show: boolean): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("switch_alert", { kind, show });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+export async function readAlerts(): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("read_alerts");
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function savePushDevice(
+  device: { endpoint: string; p256dh: string; auth: string; label: string },
+): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("save_push_device", device);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+export async function removePushDevice(device: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("remove_push_device", { device });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
 export async function showChatModel(model: string, shown: boolean): Promise<ActionResult> {
   const supabase = await createClient();
   const { error } = await supabase.rpc("show_chat_model", { model, shown });

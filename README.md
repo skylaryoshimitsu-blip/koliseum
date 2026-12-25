@@ -196,6 +196,16 @@ probation. Channel webhook addresses live in Vault as `discord_logs_webhook` and
 `discord_reports_webhook`, with the bot's `discord_bot_token` and
 `discord_approvals_channel_id`.
 
+### Alerts
+
+Koliseum's own alerts are rows of `alerts`, raised by database triggers on `approvals`,
+`runs`, `notices` and `database_warnings`, so the code that writes those knows nothing about
+them. `settings.alerts_off` holds the kinds that raise none; `settings.discord_off` does the
+same for Discord. The bell and the Alerts page read the table. When a phone or browser is
+signed up (`push_devices`), each new row also calls the `alerts` function, which sends it as
+web push. That function makes its signing key on first use and the database keeps it in Vault
+as `push_key`; replacing the key means every device has to be turned on again.
+
 ### Chat
 
 `chat` writes the replies on the Chat screen. It is the only place the model

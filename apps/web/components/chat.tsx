@@ -28,7 +28,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
       {/* Lighter than the chat beside it, with the main menu's shadow falling on it. */}
       <aside
         aria-label="Conversations"
-        className={`${listOpen ? "flex" : "hidden"} w-full flex-none flex-col gap-3 border-r border-line bg-card px-3 py-5 md:max-lg:pr-[72px] lg:w-[280px] lg:shadow-[inset_16px_0_16px_-12px_rgb(0_0_0/0.8)] ${folds.chats ? "lg:hidden" : "lg:flex"}`}
+        className={`${listOpen ? "flex" : "hidden"} w-full flex-none flex-col gap-3 border-r border-line bg-card px-3 py-5 md:max-lg:pr-[120px] lg:w-[280px] lg:shadow-[inset_16px_0_16px_-12px_rgb(0_0_0/0.8)] ${folds.chats ? "lg:hidden" : "lg:flex"}`}
       >
         <ChatList
           rows={conversations}
@@ -46,7 +46,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
         aria-label={conversation?.title ?? "New chat"}
         className={`${listOpen ? "hidden" : "flex"} min-w-0 flex-1 flex-col lg:flex`}
       >
-        <header className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5 md:pr-[72px]">
+        <header className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5 md:pr-[120px]">
           <button
             type="button"
             onClick={() => { setListOpen(true); fold("chats", false); }}

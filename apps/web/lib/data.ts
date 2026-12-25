@@ -12,13 +12,13 @@ import {
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
   type RunView, type ScheduledAgent,
-  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type NoticeKind, type NoticeRow, type ReportRow, type TaskAgentRow,
+  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type AlertRow, type NoticeKind, type NoticeRow, type ReportRow, type TaskAgentRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import {
   AGENT_TASK_DAYS, EVENT_WINDOW, PAGE_SIZE, PROJECT_EVENTS, RUNS_WINDOW,
   type AgentsData, type ApprovalView, type AutomationsData, type ChatData, OpenChat, type HomeData, type ProjectDetail, type SettingsData,
-  type EventView, type PageOf, type RunKind, type UnfinishedProject,
+  type EventView, type PageOf, type PushDeviceRow, type RunKind, type UnfinishedProject,
 } from "./shapes.ts";
 import type { Connection, Project, Resource, StoredEvent, SyncState } from "@koliseum/core";
 
@@ -254,7 +254,7 @@ export async function loadRuns(project: string | null, kind: RunKind | null, ask
 }
 
 /** Every report, newest first, of one project or all of them. */
-export async function loadReports(project: string | null, asked: number): Promise<PageOf<ReportRow> & { projects: Project[]; project: Project | null }> {
+export async function loadReports(project: string | null, asked: number, open: string | null = null): Promise<PageOf<ReportRow> & { projects: Project[]; project: Project | null }> {
   const supabase = await createClient();
   const { projects } = await projectIndex(supabase);
   const picked = projects.find((p) => p.id === project) ?? null;
@@ -265,7 +265,13 @@ export async function loadReports(project: string | null, asked: number): Promis
   const reading = supabase.from("reports").select("*");
   const { data } = await (picked ? reading.contains("project_ids", [picked.id]) : reading)
     .order("at", { ascending: false }).order("id").range(from, to);
-  return { rows: (data ?? []) as ReportRow[], ...at, projects, project: picked };
+  const rows = (data ?? []) as ReportRow[];
+  // The one an alert is about comes along, also when it is no longer on this page.
+  if (open && !rows.some((r) => r.id === open)) {
+    const { data: asked } = await supabase.from("reports").select("*").eq("id", open).maybeSingle();
+    if (asked) rows.unshift(asked as ReportRow);
+  }
+  return { rows, ...at, projects, project: picked };
 }
 
 /** A report's PDF, or null when it has none. */
@@ -303,6 +309,16 @@ export async function loadLog(project: string | null, asked: number): Promise<Pa
     return projects.find((p) => p.id === id)?.name ?? repo?.split("/").at(-1) ?? null;
   };
   return { rows: ((data ?? []) as NoticeRow[]).map((n) => ({ ...n, project: named(n.repo) })), ...at, projects, project: picked };
+}
+
+export async function loadAlerts(asked: number): Promise<PageOf<AlertRow>> {
+  const supabase = await createClient();
+  const { count, error } = await supabase.from("alerts").select("id", { count: "exact", head: true });
+  if (error) throw new Error(`Could not count: ${error.message}`);
+  const { from, to, ...at } = pageOf(count ?? 0, asked);
+  const { data } = await supabase.from("alerts").select("id, kind, title, body, at, read_at")
+    .order("at", { ascending: false }).order("id").range(from, to);
+  return { rows: (data ?? []) as AlertRow[], ...at };
 }
 
 /** Whether Koliseum made a database for this task's project. */
@@ -362,11 +378,12 @@ export async function loadAgents(): Promise<AgentsData> {
 
 export async function loadSettings(): Promise<SettingsData> {
   const supabase = await createClient();
-  const [settings, models, providers, spend] = await Promise.all([
-    supabase.from("settings").select("key,value").in("key", ["chat_monthly_cap_usd", "chat_default_model", "owner_name", "discord_off"]),
+  const [settings, models, providers, spend, devices] = await Promise.all([
+    supabase.from("settings").select("key,value").in("key", ["chat_monthly_cap_usd", "chat_default_model", "owner_name", "discord_off", "alerts_off"]),
     supabase.from("chat_models").select("*").order("sort"),
     supabase.from("model_providers").select("*").order("created_at").order("id"),
     supabase.from("chat_spend").select("month_usd").maybeSingle(),
+    supabase.from("push_devices").select("id, endpoint, label, created_at").order("created_at"),
   ]);
   const values = Object.fromEntries(
     ((settings.data ?? []) as { key: string; value: unknown }[]).map((s) => [s.key, s.value]),
@@ -380,7 +397,10 @@ export async function loadSettings(): Promise<SettingsData> {
       providers: providers.data as ModelProviderRow[],
     } : null,
     name: settings.data ? String(values["owner_name"] ?? "") : null,
-    discordOff: settings.data ? (values["discord_off"] ?? []) as NoticeKind[] : null,
+    off: settings.data ? {
+      koliseum: (values["alerts_off"] ?? []) as NoticeKind[], discord: (values["discord_off"] ?? []) as NoticeKind[],
+    } : null,
+    devices: devices.data as PushDeviceRow[] | null,
   };
 }
 

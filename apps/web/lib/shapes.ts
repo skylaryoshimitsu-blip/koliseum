@@ -154,6 +154,16 @@ export interface SettingsData {
   /** Null when it could not be read, so the form never saves over it. */
   chat: { capUsd: number; spentUsd: number; defaultModel: string; models: ChatModelRow[]; providers: ModelProviderRow[] } | null;
   name: string | null;
-  /** The kinds of message that are not sent to Discord. */
-  discordOff: NoticeKind[] | null;
+  /** The kinds that raise no alert in Koliseum, and those not sent to Discord. */
+  off: { koliseum: NoticeKind[]; discord: NoticeKind[] } | null;
+  /** The phones and browsers that get alerts, or null when they could not be read. */
+  devices: PushDeviceRow[] | null;
+}
+
+/** A row of public.push_devices, without what is needed to send to it. */
+export interface PushDeviceRow {
+  id: string;
+  endpoint: string;
+  label: string;
+  created_at: string;
 }
