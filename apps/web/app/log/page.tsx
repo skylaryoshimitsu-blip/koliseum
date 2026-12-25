@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { readSession } from "@/lib/supabase/server.ts";
-import { loadLog, loadShell } from "@/lib/data.ts";
+import { rowId, loadLog, loadShell } from "@/lib/data.ts";
 import { shellProjects, engineStatus } from "@/lib/shell-props.ts";
 import { Shell } from "@/components/shell.tsx";
 import { Panel } from "@/components/bits.tsx";
@@ -14,10 +14,10 @@ export default async function LogPage({ searchParams }: PageProps<"/log">) {
   if (!session.userId) redirect("/sign-in");
   if (session.needsEnrolment || session.needsSecondFactor) redirect("/mfa");
 
-  const { project, page } = await searchParams;
+  const { project, page, open } = await searchParams;
   const now = new Date();
   const [list, shell] = await Promise.all([
-    loadLog(typeof project === "string" ? project : null, Number.parseInt(String(page), 10) || 1), loadShell(),
+    loadLog(typeof project === "string" ? project : null, Number.parseInt(String(page), 10) || 1, rowId(open)), loadShell(),
   ]);
   const filter = { project: list.project?.id ?? null };
 

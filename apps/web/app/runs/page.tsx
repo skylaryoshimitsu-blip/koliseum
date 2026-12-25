@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { readSession } from "@/lib/supabase/server.ts";
-import { loadRuns, loadShell } from "@/lib/data.ts";
+import { rowId, loadRuns, loadShell } from "@/lib/data.ts";
 import { shellProjects, engineStatus } from "@/lib/shell-props.ts";
 import { Shell } from "@/components/shell.tsx";
 import type { RunKind } from "@/lib/shapes.ts";
@@ -18,11 +18,11 @@ export default async function RunsPage({ searchParams }: PageProps<"/runs">) {
   if (!session.userId) redirect("/sign-in");
   if (session.needsEnrolment || session.needsSecondFactor) redirect("/mfa");
 
-  const { project, kind: asked, page } = await searchParams;
+  const { project, kind: asked, page, open } = await searchParams;
   const kind = KINDS.find(([k]) => k !== null && k === asked)?.[0] ?? null;
   const now = new Date();
   const [list, shell] = await Promise.all([
-    loadRuns(typeof project === "string" ? project : null, kind, Number.parseInt(String(page), 10) || 1), loadShell(),
+    loadRuns(typeof project === "string" ? project : null, kind, Number.parseInt(String(page), 10) || 1, rowId(open)), loadShell(),
   ]);
   const filter = { project: list.project?.id ?? null, kind };
 

@@ -24,7 +24,7 @@ export function Settings({ data, connections, authenticators, now }: {
       <Panel title="Your name">{data.name === null ? <Unread /> : <Name name={data.name} />}</Panel>
       <Panel title="Alerts">{data.off === null ? <Unread /> : <Alerts off={data.off} />}</Panel>
       {data.devices === null ? <Panel title="Phone alerts"><Unread /></Panel> : <PhoneAlerts devices={data.devices} now={new Date(now)} />}
-      <Connections connections={connections} at={new Date(now)} />
+      <div id="at-connections" className="rounded-[14px]"><Connections connections={connections} at={new Date(now)} /></div>
       <Authenticator count={authenticators} />
     </div>
   );

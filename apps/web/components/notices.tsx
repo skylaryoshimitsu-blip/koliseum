@@ -15,7 +15,7 @@ export function ReportList({ reports, open, now }: { reports: ReportRow[]; open:
   return (
     <ul className="m-0 flex list-none flex-col p-0">
       {reports.map((r) => (
-        <li key={r.id} className="border-b border-line last:border-b-0">
+        <li key={r.id} id={`at-${r.id}`} className="border-b border-line last:border-b-0">
           <details className="group" open={r.id === open}>
             <summary className="flex cursor-pointer list-none items-baseline gap-3 py-3 text-[13px] [&::-webkit-details-marker]:hidden">
               <span aria-hidden="true" className="text-accent transition-transform group-open:rotate-90">›</span>
@@ -73,7 +73,7 @@ export function NoticeList({ notices, now }: { notices: (NoticeRow & { project: 
   return (
     <ul className="m-0 flex list-none flex-col p-0">
       {notices.map((n) => (
-        <li key={n.id} className="border-b border-line py-3 last:border-b-0">
+        <li key={n.id} id={`at-${n.id}`} className="border-b border-line py-3 last:border-b-0">
           <p className="mt-0 mb-1 flex flex-wrap gap-x-2 text-[12px] text-faint">
             <time dateTime={n.at}>{stampWords(n.at, now)}</time>
             {n.project ? <span>· {n.project}</span> : null}

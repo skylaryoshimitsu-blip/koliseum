@@ -260,7 +260,7 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
     });
   };
   return (
-    <li className="rounded-[10px] border border-line bg-card p-3">
+    <li id={`at-${approval.id}`} className="rounded-[10px] border border-line bg-card p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-[5px] border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">
           {scheduled ? "Agent" : GATE_LABEL[approval.gateType]}
@@ -302,7 +302,7 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
 
 function NewWarnings({ alerts, at }: { alerts: WarningGroup[]; at: Date }) {
   return (
-    <div className="mt-4 border-t border-line pt-3">
+    <div id="at-warnings" className="mt-4 border-t border-line pt-3">
       <h3 className="m-0 mb-2 text-[13px] font-semibold text-warn">New database warnings</h3>
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px]">
         {alerts.map((a) => (

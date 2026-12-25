@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { readSession } from "@/lib/supabase/server.ts";
-import { loadReports, loadShell } from "@/lib/data.ts";
+import { rowId, loadReports, loadShell } from "@/lib/data.ts";
 import { shellProjects, engineStatus } from "@/lib/shell-props.ts";
 import { Shell } from "@/components/shell.tsx";
 import { Panel } from "@/components/bits.tsx";
@@ -16,7 +16,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
 
   const { project, page, open } = await searchParams;
   const now = new Date();
-  const opened = typeof open === "string" && /^[0-9a-f-]{36}$/.test(open) ? open : null;
+  const opened = rowId(open);
   const [list, shell] = await Promise.all([
     loadReports(typeof project === "string" ? project : null, Number.parseInt(String(page), 10) || 1, opened), loadShell(),
   ]);
