@@ -152,6 +152,17 @@ export interface AgentRow {
   next_run_at: Timestamp | null;
   /** The approval of a job that waits for the owner. */
   waiting_approval_id: string | null;
+  /** The setup it runs with. Null is the one every agent starts with. */
+  setup_id: string | null;
+  setup: string | null;
+}
+
+/** A scheduled task with its own model and accounts. See `public.agent_setups`. */
+export interface AgentSetupRow {
+  id: string;
+  name: string;
+  /** Names its two function secrets: AGENT_SETUP_<key>_FIRE_URL and _TOKEN. */
+  key: string;
 }
 
 /** See `public.agent_work`. */

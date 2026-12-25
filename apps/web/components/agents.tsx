@@ -8,9 +8,8 @@ import { useRouter } from "next/navigation";
 import type { AgentsData, AgentView } from "@/lib/shapes.ts";
 import { runAgent, saveAgent, setAgentPaused, type ActionResult } from "@/app/actions.ts";
 import { isBusy, progressOf, startEffect, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
-import { Panel, QUIET, sinceWords, SOLID } from "./bits.tsx";
-
-const FIELD = "rounded-[8px] border border-line-strong bg-field px-3 py-2 text-[14px] text-ink";
+import { AgentSetups, STANDARD } from "./agent-setups.tsx";
+import { FIELD, Panel, QUIET, sinceWords, SOLID } from "./bits.tsx";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const hourWords = (hour: number) => `${hour % 12 || 12}:00 ${hour < 12 ? "AM" : "PM"}`;
@@ -30,7 +29,7 @@ Look at its open database warnings, failed deploys and checks, slow or failing t
 In the pull request, say what was wrong, what you changed and how you checked it. A database fix goes in as a migration file: don't apply it, and say that it still has to be applied.`;
 
 export function Agents({ data, now }: { data: AgentsData; now: string }) {
-  const { agents, projects } = data;
+  const { agents, projects, setups } = data;
   const [adding, setAdding] = useState(false);
   useAgentRecheck(agents.map((a) => a.last && progressOf(a.last)));
 
@@ -44,15 +43,16 @@ export function Agents({ data, now }: { data: AgentsData; now: string }) {
         {adding ? null : <button type="button" onClick={() => setAdding(true)} className={`${SOLID} sm:ml-auto`}>New agent</button>}
       </header>
       {adding ? (
-        <Panel title="New agent"><AgentForm agent={null} projects={projects} onClose={() => setAdding(false)} /></Panel>
+        <Panel title="New agent"><AgentForm agent={null} projects={projects} setups={setups} onClose={() => setAdding(false)} /></Panel>
       ) : null}
       {agents.length === 0 && !adding ? <p className="m-0 text-[13px] text-muted">No agents yet.</p> : null}
-      {agents.map((a) => <Agent key={a.id} agent={a} projects={projects} at={new Date(now)} />)}
+      {agents.map((a) => <Agent key={a.id} agent={a} projects={projects} setups={setups} at={new Date(now)} />)}
+      <AgentSetups data={data} />
     </div>
   );
 }
 
-function Agent({ agent, projects, at }: { agent: AgentView; projects: AgentsData["projects"]; at: Date }) {
+function Agent({ agent, projects, setups, at }: { agent: AgentView; projects: AgentsData["projects"]; setups: AgentsData["setups"]; at: Date }) {
   const router = useRouter();
   const [step, setStep] = useState<"look" | "edit" | "confirm">("look");
   const [busy, start] = useTransition();
@@ -70,11 +70,11 @@ function Agent({ agent, projects, at }: { agent: AgentView; projects: AgentsData
   };
 
   if (step === "edit") {
-    return <Panel title={`Edit ${agent.name}`}><AgentForm agent={agent} projects={projects} onClose={() => setStep("look")} /></Panel>;
+    return <Panel title={`Edit ${agent.name}`}><AgentForm agent={agent} projects={projects} setups={setups} onClose={() => setStep("look")} /></Panel>;
   }
   return (
     <Panel title={agent.name} action={agent.paused ? <span className="text-[12px] text-warn">Paused</span> : null}>
-      <p className="m-0 text-[12px] text-faint">{agent.project} · {scheduleWords(agent)}</p>
+      <p className="m-0 text-[12px] text-faint">{agent.project} · {scheduleWords(agent)}{agent.setup ? ` · Runs with ${agent.setup}` : ""}</p>
       <p className="mt-2 mb-0 line-clamp-3 text-[13px] text-muted [overflow-wrap:anywhere]">{agent.job}</p>
       {agent.last ? (
         <div className="mt-3 border-t border-line pt-3">
@@ -109,7 +109,7 @@ function Agent({ agent, projects, at }: { agent: AgentView; projects: AgentsData
   );
 }
 
-function AgentForm({ agent, projects, onClose }: { agent: AgentView | null; projects: AgentsData["projects"]; onClose: () => void }) {
+function AgentForm({ agent, projects, setups, onClose }: { agent: AgentView | null; projects: AgentsData["projects"]; setups: AgentsData["setups"]; onClose: () => void }) {
   const router = useRouter();
   const id = useId();
   const [name, setName] = useState(agent?.name ?? "");
@@ -120,6 +120,7 @@ function AgentForm({ agent, projects, onClose }: { agent: AgentView | null; proj
   );
   const [day, setDay] = useState(agent?.schedule_day ?? 1);
   const [hour, setHour] = useState(agent?.schedule_hour ?? 9);
+  const [setup, setSetup] = useState(agent?.setup_id ?? "");
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -131,7 +132,7 @@ function AgentForm({ agent, projects, onClose }: { agent: AgentView | null; proj
         setError(null);
         start(async () => {
           const result = await saveAgent(
-            agent?.id ?? null, name, job, project, every === "week" ? day : null, every === "never" ? null : hour,
+            agent?.id ?? null, name, job, project, every === "week" ? day : null, every === "never" ? null : hour, setup || null,
           ).catch(() => ({ ok: false, error: undefined }));
           if (!result.ok) return setError(result.error ?? "That could not be saved. Try again.");
           onClose();
@@ -185,6 +186,15 @@ function AgentForm({ agent, projects, onClose }: { agent: AgentView | null; proj
           </label>
         )}
       </div>
+      {setups.length ? (
+        <label className="flex flex-col gap-1 self-start text-[12px] text-muted">
+          Runs with
+          <select value={setup} onChange={(e) => setSetup(e.target.value)} className={FIELD}>
+            <option value="">{STANDARD}</option>
+            {setups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+      ) : null}
       {error ? <p role="alert" className="m-0 text-[13px] text-bad">{error}</p> : null}
       <div className="flex gap-2">
         <button type="submit" disabled={busy} className={SOLID}>{busy ? "Saving…" : agent ? "Save" : "Create agent"}</button>
