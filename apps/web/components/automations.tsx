@@ -13,6 +13,7 @@ import type { AutomationView } from "@koliseum/core";
 import { createClient } from "@/lib/supabase/client.ts";
 import type { AutomationsData } from "@/lib/shapes.ts";
 import { runAutomation, setAutomationEnabled } from "@/app/actions.ts";
+import { SettingsTabs } from "./settings-tabs.tsx";
 import { RUN_STATUS_LABEL, RunStatusDot, sinceWords } from "./bits.tsx";
 
 const RECHECK_MS = 3_000;
@@ -48,14 +49,12 @@ export function Automations({ data, now }: { data: AutomationsData; now: string 
 
   return (
     <div className="flex min-h-screen flex-col gap-5 px-5 py-6 sm:px-8 sm:py-7">
-      <header>
-        <h1 className="m-0 text-[26px] font-bold tracking-[-0.01em]">Automations</h1>
-        <p className="mt-1 mb-0 text-[13px] text-muted">
-          {views.length} automation{views.length === 1 ? "" : "s"}
-          {" · "}{runsLastDay} run{runsLastDay === 1 ? "" : "s"} in the last 24h
-          {" · every run is logged"}
-        </p>
-      </header>
+      <SettingsTabs page="/settings/automations" />
+      <p className="m-0 text-[13px] text-muted">
+        {views.length} automation{views.length === 1 ? "" : "s"}
+        {" · "}{runsLastDay} run{runsLastDay === 1 ? "" : "s"} in the last 24h
+        {" · every run is logged"}
+      </p>
 
       {/* A table when there is room for one. Stacked when not, with the last run under the name. */}
       <section aria-label="Automations" className="@container relative rounded-[14px] border border-line bg-card px-3 py-2">

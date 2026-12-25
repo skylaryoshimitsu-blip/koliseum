@@ -9,18 +9,20 @@ import { FIELD, QUIET, SOLID } from "./bits.tsx";
 export interface ChatProject { id: string; name: string }
 
 export type ProjectQuestion =
-  | { kind: "move"; chats: string[]; what: string }
+  | { kind: "move"; chat: string; title: string }
+  | { kind: "delete-chat"; chat: string; title: string }
   /** Null makes a new one. */
   | { kind: "name"; project: ChatProject | null }
   | { kind: "delete"; project: ChatProject };
 
-export function ChatProjectBox({ question, projects, onMove, onName, onDelete, onClose }: {
+export function ChatProjectBox({ question, projects, onMove, onName, onDelete, onDeleteChat, onClose }: {
   question: ProjectQuestion;
   projects: ChatProject[];
-  onMove: (chats: string[], project: string | null) => void;
-  /** Makes or renames one; the chats given go into it. */
-  onName: (name: string, project: string | null, chats: string[]) => Promise<ActionResult>;
+  onMove: (chat: string, project: string | null) => void;
+  /** Makes or renames one; the chat given goes into it. */
+  onName: (name: string, project: string | null, chat: string | null) => Promise<ActionResult>;
   onDelete: (project: ChatProject) => Promise<ActionResult>;
+  onDeleteChat: (chat: string) => Promise<ActionResult>;
   onClose: () => void;
 }) {
   const box = useRef<HTMLDialogElement>(null);
@@ -37,7 +39,8 @@ export function ChatProjectBox({ question, projects, onMove, onName, onDelete, o
       else setError(result.error ?? "That did not go through. Try again.");
     });
   };
-  const title = question.kind === "move" ? `Move ${question.what} to`
+  const title = question.kind === "move" ? `Move “${question.title}” to`
+    : question.kind === "delete-chat" ? `Delete “${question.title}”?`
     : question.kind === "delete" ? `Delete “${question.project.name}”?`
     : question.project ? "Rename project" : "New project";
 
@@ -57,7 +60,7 @@ export function ChatProjectBox({ question, projects, onMove, onName, onDelete, o
             {[...projects, { id: null, name: "No project" }].map((p) => (
               <button
                 key={p.id ?? "none"} type="button" disabled={busy}
-                onClick={() => { close(); onMove(question.chats, p.id); }}
+                onClick={() => { close(); onMove(question.chat, p.id); }}
                 className="rounded-[8px] bg-transparent px-3 py-2.5 text-left text-[14px] text-ink [overflow-wrap:anywhere] hover:bg-card-raised"
               >
                 {p.name}
@@ -70,13 +73,20 @@ export function ChatProjectBox({ question, projects, onMove, onName, onDelete, o
             <p className="m-0 text-[13px] text-muted">Its chats are kept. They go back to No project.</p>
             <button type="button" disabled={busy} onClick={() => run(() => onDelete(question.project))} className={SOLID}>Delete project</button>
           </>
+        ) : question.kind === "delete-chat" ? (
+          <>
+            <p className="m-0 text-[13px] text-muted">
+              Its messages and files are deleted for good. Tasks made from it stay, and what it cost still counts for this month.
+            </p>
+            <button type="button" disabled={busy} onClick={() => run(() => onDeleteChat(question.chat))} className={SOLID}>Delete chat</button>
+          </>
         ) : (
           <form
             className={`flex flex-col gap-2 ${question.kind === "move" ? "border-t border-line pt-3" : ""}`}
             onSubmit={(e) => {
               e.preventDefault();
               const name = String(new FormData(e.currentTarget).get("name"));
-              run(() => question.kind === "move" ? onName(name, null, question.chats) : onName(name, question.project?.id ?? null, []));
+              run(() => question.kind === "move" ? onName(name, null, question.chat) : onName(name, question.project?.id ?? null, null));
             }}
           >
             <label className="flex flex-col gap-1 text-[12px] text-muted">

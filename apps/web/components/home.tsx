@@ -30,11 +30,9 @@ import { UnassignedTray } from "./unassigned-tray.tsx";
 
 const TIME_ZONE = "Asia/Manila";
 
-export function Home({ data, now, email, signedInAt }: {
+export function Home({ data, now, signedInAt }: {
   data: HomeData;
   now: string;
-  /** Shown by the sign-out control so it is clear which account is in use. */
-  email: string | null;
   signedInAt: string | null;
 }) {
   const router = useRouter();
@@ -102,7 +100,6 @@ export function Home({ data, now, email, signedInAt }: {
         query={query}
         onQuery={setQuery}
         fresh={fresh}
-        email={email}
         spend={<Spend spend={data.spend} cap={Number(data.settings["chat_monthly_cap_usd"]) || null} at={at} />}
       />
 
@@ -137,7 +134,7 @@ export function Home({ data, now, email, signedInAt }: {
               <span className="text-[12px] text-faint">worked on in the last {ACTIVE_DAYS} days</span>
               <Link href="/projects/new" className="ml-auto text-[13px] font-semibold">New project</Link>
             </div>
-            {active.length > 0 ? <ProjectCards cards={active} at={at} pearl /> : (
+            {active.length > 0 ? <ProjectCards cards={active} at={at} /> : (
               <p className="m-0 rounded-[12px] border border-dashed border-line px-5 py-6 text-[13px] text-muted">
                 {cards.length === 0
                   ? "No projects yet. Make one, or group something from the tray above."
@@ -161,13 +158,12 @@ export function Home({ data, now, email, signedInAt }: {
   );
 }
 
-function Header({ displayName, at, query, onQuery, fresh, email, spend }: {
+function Header({ displayName, at, query, onQuery, fresh, spend }: {
   displayName: string | null;
   at: Date;
   query: string;
   onQuery: (v: string) => void;
   fresh: ReturnType<typeof freshness>;
-  email: string | null;
   spend: React.ReactNode;
 }) {
   const date = at.toLocaleDateString("en-GB", {
@@ -200,29 +196,10 @@ function Header({ displayName, at, query, onQuery, fresh, email, spend }: {
           value={query}
           onChange={(e) => onQuery(e.target.value)}
           placeholder="Search projects, resources, activity…"
-          className="min-w-0 flex-1 rounded-[10px] border border-line-strong bg-card px-3.5 py-2.5 text-[13px] text-ink sm:w-[260px] sm:flex-none"
+          className="min-w-0 flex-1 rounded-[10px] border border-blood bg-card px-3.5 py-2.5 text-[13px] text-ink sm:w-[260px] sm:flex-none"
         />
-        <SignOut email={email} />
       </div>
     </header>
-  );
-}
-
-function SignOut({ email }: { email: string | null }) {
-  return (
-    <form action="/auth/sign-out" method="post" className="flex items-center gap-2">
-      {email ? (
-        <span className="hidden text-[12px] text-faint lg:inline" title={email}>
-          {email}
-        </span>
-      ) : null}
-      <button
-        type="submit"
-        className="whitespace-nowrap rounded-[10px] border border-line-strong bg-transparent px-3 py-2.5 text-[13px] text-muted"
-      >
-        Sign out
-      </button>
-    </form>
   );
 }
 

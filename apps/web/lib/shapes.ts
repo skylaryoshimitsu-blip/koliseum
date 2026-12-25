@@ -122,12 +122,16 @@ export interface ProjectDetail {
   runs: Run[];
 }
 
-export interface ChatData {
+export interface ChatData extends OpenChat {
   /** Newest first, narrowed to the filter. */
   conversations: ChatListRow[];
   filter: ChatFilter;
   /** The projects chats are kept in, by name. */
   chatProjects: { id: string; name: string }[];
+}
+
+/** One conversation and what writing in it needs. */
+export interface OpenChat {
   /** The open one, or null on a new chat. */
   conversation: ConversationRow | null;
   messages: MessageRow[];

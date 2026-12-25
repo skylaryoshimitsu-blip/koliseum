@@ -47,7 +47,7 @@ function Manage({ cards }: { cards: ProjectCard[] }) {
   return (
     <ul aria-label="Hide or delete projects" className="m-0 flex list-none flex-col gap-2 p-0">
       {cards.map(({ project }) => (
-        <li key={project.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] border border-line bg-card px-4 py-3">
+        <li key={project.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] border border-line bg-card px-4 py-3 pearl">
           <Link href={`/projects/${project.id}`} className={`min-w-0 [overflow-wrap:anywhere] font-semibold ${project.hidden ? "text-muted" : "text-ink"}`}>{project.name}</Link>
           {project.hidden ? <span className="rounded-[6px] border border-line px-2 py-0.5 text-[12px] text-muted">Hidden</span> : null}
           <div className="ml-auto"><ProjectControls id={project.id} name={project.name} hidden={project.hidden ?? false} /></div>
@@ -57,14 +57,14 @@ function Manage({ cards }: { cards: ProjectCard[] }) {
   );
 }
 
-export function ProjectCards({ cards, at, pearl = false }: { cards: ProjectCard[]; at: Date; pearl?: boolean }) {
+export function ProjectCards({ cards, at }: { cards: ProjectCard[]; at: Date }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {cards.map((card) => (
         <Link
           key={card.project.id}
           href={`/projects/${card.project.id}`}
-          className={`${pearl ? "pearl " : ""}flex flex-col gap-1.5 rounded-[12px] border bg-card p-3.5 text-ink hover:border-line-strong ${
+          className={`pearl flex flex-col gap-1.5 rounded-[12px] border bg-card p-3.5 text-ink hover:border-line-strong ${
             card.project.health === "failing"
               ? "border-bad-line"
               : card.project.health === "warning"

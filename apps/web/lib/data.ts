@@ -17,7 +17,7 @@ import {
 import { createClient } from "./supabase/server.ts";
 import {
   AGENT_TASK_DAYS, EVENT_WINDOW, PAGE_SIZE, PROJECT_EVENTS, RUNS_WINDOW,
-  type AgentsData, type ApprovalView, type AutomationsData, type ChatData, type HomeData, type ProjectDetail, type SettingsData,
+  type AgentsData, type ApprovalView, type AutomationsData, type ChatData, OpenChat, type HomeData, type ProjectDetail, type SettingsData,
   type EventView, type PageOf, type RunKind, type UnfinishedProject,
 } from "./shapes.ts";
 import type { Connection, Project, Resource, StoredEvent, SyncState } from "@koliseum/core";
@@ -428,9 +428,23 @@ async function loadMessages(supabase: Awaited<ReturnType<typeof createClient>>, 
 /** The Chat screen, with one conversation open or none. */
 export async function loadChat(id: string | null, filter: ChatFilter): Promise<ChatData> {
   const supabase = await createClient();
-  const [conversations, chatProjects, open, messages, specs, cards, agents, files, models, providers, spend, settings] = await Promise.all([
+  const [conversations, chatProjects, open] = await Promise.all([
     supabase.rpc("search_chats", { query: filter.query }),
     supabase.from("chat_projects").select("id, name").order("name"),
+    loadOpenChat(id),
+  ]);
+  return {
+    ...open,
+    conversations: (conversations.data ?? []) as ChatListRow[],
+    filter,
+    chatProjects: (chatProjects.data ?? []) as { id: string; name: string }[],
+  };
+}
+
+/** One conversation, or none for a new one, with what writing in it needs. */
+export async function loadOpenChat(id: string | null): Promise<OpenChat> {
+  const supabase = await createClient();
+  const [open, messages, specs, cards, agents, files, models, providers, spend, settings] = await Promise.all([
     id ? supabase.from("conversations").select("*").eq("id", id).maybeSingle() : { data: null },
     id ? loadMessages(supabase, id) : [],
     id
@@ -453,9 +467,6 @@ export async function loadChat(id: string | null, filter: ChatFilter): Promise<C
   const modelRows = (models.data ?? []) as ChatModelRow[];
   const usable = (modelId: unknown) => modelRows.find((m) => m.enabled && m.id === modelId)?.id;
   return {
-    conversations: (conversations.data ?? []) as ChatListRow[],
-    filter,
-    chatProjects: (chatProjects.data ?? []) as { id: string; name: string }[],
     conversation,
     messages,
     specs: (specs.data ?? []) as ChatSpecRow[],

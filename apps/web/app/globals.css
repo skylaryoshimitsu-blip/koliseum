@@ -22,6 +22,8 @@
   --color-bad: #f06a6a;
   --color-warn-line: #3a3220;
   --color-bad-line: #4a2a2e;
+  /* Blood orange. */
+  --color-blood: #f0461e;
 
   --font-sans: var(--font-inter), Inter, system-ui, sans-serif;
   --font-mono: var(--font-mono-face), "JetBrains Mono", ui-monospace, monospace;

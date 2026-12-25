@@ -39,7 +39,7 @@ export async function setAutomationEnabled(
     turn_on: on,
   });
   if (error) return { ok: false, error: error.message };
-  revalidatePath("/automations");
+  revalidatePath("/settings/automations");
   return { ok: true };
 }
 
@@ -50,7 +50,7 @@ export async function runAutomation(
   const supabase = await createClient();
   const { error } = await supabase.rpc("run_automation", { automation_id: automationId });
   if (error) return { ok: false, error: error.message };
-  revalidatePath("/automations");
+  revalidatePath("/settings/automations");
   return { ok: true };
 }
 
@@ -78,6 +78,19 @@ export async function moveChats(chats: string[], project: string | null): Promis
   const supabase = await createClient();
   const { error } = await supabase.rpc("move_chats", { chats, project });
   return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+/** Deletes a chat for good, then its files. What it cost still counts for the month. */
+export async function deleteChat(chat: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("delete_chat", { chat });
+  if (error) return { ok: false, error: error.message };
+  const files = data as string[];
+  if (files.length > 0) {
+    const removed = await supabase.storage.from("chat-files").remove(files);
+    if (removed.error) return { ok: false, error: "The chat is deleted, but its files could not be. They stay private." };
+  }
+  return { ok: true };
 }
 
 /** Makes a chat project, or renames the one given. */
@@ -131,7 +144,7 @@ export async function confirmChatAction(cardId: string): Promise<ActionResult> {
   const { error } = await supabase.rpc("confirm_chat_action", { action: cardId });
   if (error) return { ok: false, error: error.message };
   revalidatePath("/");
-  revalidatePath("/automations");
+  revalidatePath("/settings/automations");
   return { ok: true };
 }
 

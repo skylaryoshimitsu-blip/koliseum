@@ -13,6 +13,7 @@ import { useState } from "react";
 import type { Health } from "@koliseum/core";
 import { FIELD, HEALTH_LABEL } from "./bits.tsx";
 import { FoldIcon, useFolds } from "./folds.tsx";
+import { UserMenu } from "./user-menu.tsx";
 
 export interface ShellProject {
   id: string;
@@ -63,6 +64,7 @@ export function Shell({
           >
             {open ? "Close" : "Menu"}
           </button>
+          <span className="md:hidden"><UserMenu /></span>
         </div>
 
         {/* Any link closes it again, also one to the page already open. */}
@@ -75,16 +77,14 @@ export function Shell({
           <NavLink href="/chat" label="Chat" active={pathname === "/chat" || pathname.startsWith("/chat/")} />
           <NavLink href="/inbox" label="Inbox" active={pathname === "/inbox"} />
           <NavLink href="/agents" label="Agents" active={pathname === "/agents"} />
-          <NavLink href="/automations" label="Automations" active={pathname === "/automations"} />
           <NavLink href="/reports" label="Reports" active={pathname === "/reports"} />
           <NavLink href="/log" label="Log" active={pathname === "/log"} />
-          <NavLink href="/settings" label="Settings" active={pathname === "/settings"} />
 
           {projects.length > 0 ? (
             <select
               aria-label="Jump to project" value={current}
               onChange={(e) => { setOpen(false); router.push(`/projects/${e.target.value}`); }}
-              className={`${FIELD} my-3 w-full min-w-0 text-[13px]`}
+              className={`${FIELD} my-3 w-full min-w-0 border-blood! text-[13px]`}
             >
               <option value="" disabled>Jump to project</option>
               {projects.map((p) => (
@@ -109,7 +109,11 @@ export function Shell({
         </div>
       </nav>
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      {/* The top of the page leaves room for the account button, and the bottom for the floating chat. */}
+      <div className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${fill ? "" : "pb-24 md:[&>div>:first-child]:pr-[54px] min-[1180px]:[&>div[class*=max-w]>:first-child]:pr-0"}`}>
+        {children}
+        <span className={`absolute hidden md:block ${fill ? "top-3 right-5" : "top-7 right-8"}`}><UserMenu /></span>
+      </div>
     </div>
   );
 }

@@ -55,7 +55,7 @@ describe("session work report", () => {
       "\n**What was done**\n• Built the tool.\n• Also fixed Acme.",
       "\n**Pull requests**\n• #7 Add the tool (merged): https://github.com/me/tool/pull/7",
       "\n**Commits**\n• 2",
-      "\n**Time**\n• Hands-on (Golden): 0h 10m\n• Agent run time: 1h 05m",
+      "\n**Time**\n• Hands-on (Tahj): 0h 10m\n• Agent run time: 1h 05m",
     ].join("\n"));
     expect(sent[0]!.file!.name).toBe("work-report-tool-2026-12-23.pdf");
     expect(store.runs[0]).toMatchObject({ projectId: "own1", summary: "Tool: 1 PR, 2 commits" });

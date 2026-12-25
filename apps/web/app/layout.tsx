@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { cookies } from "next/headers";
 import { FoldsProvider } from "@/components/folds.tsx";
+import { MiniChat } from "@/components/mini-chat.tsx";
 import { FOLDS_COOKIE, readFolds } from "@/lib/folds.ts";
 import "./globals.css";
 
@@ -25,7 +26,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${inter.variable} ${mono.variable}`}>
       <body className="min-h-screen">
-        <FoldsProvider initial={folds}>{children}</FoldsProvider>
+        <FoldsProvider initial={folds}>{children}<MiniChat /></FoldsProvider>
       </body>
     </html>
   );
