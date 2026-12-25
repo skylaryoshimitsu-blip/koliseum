@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import type { MergeResult, PullView, RunStatus, TaskAgentRow, TaskPull } from "@koliseum/core";
 import { isBusy, progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
+import { DatabaseChanges } from "./database-changes.tsx";
 import { Panel, QUIET, RunStatusDot, SOLID } from "./bits.tsx";
 import { Markdown } from "./markdown.tsx";
 import { requestChanges } from "@/app/actions.ts";
 import { callFunction, wordsOf } from "@/lib/call-function.ts";
 
-export function Task({ task }: { task: TaskAgentRow }) {
+export function Task({ task, database }: { task: TaskAgentRow; /** Koliseum made its project's database. */ database: boolean }) {
   useAgentRecheck([progressOf(task)]);
   const busy = isBusy(task);
   const finished = task.task_status === "done" || task.task_status === "cancelled";
@@ -36,6 +37,8 @@ export function Task({ task }: { task: TaskAgentRow }) {
           />
         ))}
       </div>
+      {/* Afresh once the task is done, which a merge does: its changes can be applied then. */}
+      {database ? <DatabaseChanges key={task.task_status} approval={task.approval_id} /> : null}
       <Panel title="Approved spec">
         {task.detail ? <Markdown text={task.detail} /> : <p className="m-0 text-[13px] text-muted">No spec was written down.</p>}
       </Panel>

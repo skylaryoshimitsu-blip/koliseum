@@ -11,4 +11,5 @@ export * from "./view/warnings.ts";
 export * from "./chat/index.ts";
 export type { MergeResult, PullView, TaskPull } from "./agent/pull-request.ts";
 export type { NewProjectPlan, NewProjectResult } from "./agent/new-project.ts";
+export type { ApplyResult, DatabaseView } from "./agent/database-changes.ts";
 export type { LessonResult, LessonView } from "./agent/lessons.ts";

@@ -146,6 +146,13 @@ export async function loadProject(projectId: string): Promise<ProjectDetail> {
   };
 }
 
+/** Whether Koliseum made a database for this task's project. */
+export async function hasDatabase(approval: string): Promise<boolean> {
+  const supabase = await createClient();
+  const { data } = await supabase.rpc("task_database", { approval });
+  return Boolean(data);
+}
+
 /** One task by the approval of its spec, or null. */
 export async function loadTask(approval: string): Promise<TaskAgentRow | null> {
   const supabase = await createClient();
