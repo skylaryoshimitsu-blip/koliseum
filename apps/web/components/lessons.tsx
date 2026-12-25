@@ -93,7 +93,7 @@ function LessonCard({ lesson, decision, onDeciding, onDecided, onChanged }: {
   }
 
   return (
-    <li className="flex flex-col items-start gap-2 rounded-[10px] border border-line bg-card p-3 text-[13px] [overflow-wrap:anywhere]">
+    <li id={`at-lesson-${lesson.number}`} className="flex flex-col items-start gap-2 rounded-[10px] border border-line bg-card p-3 text-[13px] [overflow-wrap:anywhere]">
       <p className="m-0 font-semibold">{lesson.title}</p>
       <dl className="m-0 flex flex-col gap-1.5">
         {lesson.parts.filter((p) => p.label !== "Source").map((p, i) => (

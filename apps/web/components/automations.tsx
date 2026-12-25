@@ -99,7 +99,7 @@ function Row({ view, at }: { view: AutomationView; at: Date }) {
   const running = lastRun?.status === "running";
 
   return (
-    <tr className="grid grid-cols-[auto_1fr_auto] gap-x-3 border-b border-line py-3 align-top last:border-b-0 @4xl:table-row @4xl:py-0">
+    <tr id={`at-${automation.id}`} className="grid grid-cols-[auto_1fr_auto] gap-x-3 border-b border-line py-3 align-top last:border-b-0 @4xl:table-row @4xl:py-0">
       <td className={CELL}>
         <button
           type="button"

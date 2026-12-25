@@ -12,6 +12,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Health } from "@koliseum/core";
 import { Bell } from "./alerts.tsx";
+import { ShowTarget } from "./show-target.tsx";
 import { FIELD, HEALTH_LABEL } from "./bits.tsx";
 import { FoldIcon, useFolds } from "./folds.tsx";
 import { UserMenu } from "./user-menu.tsx";
@@ -113,6 +114,7 @@ export function Shell({
       {/* The top of the page leaves room for the bell and the account button, and the bottom for the floating chat. */}
       <div className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${fill ? "" : "pb-24 md:[&>div>:first-child]:pr-[102px] min-[1280px]:[&>div[class*=max-w]>:first-child]:pr-0"}`}>
         {children}
+        <ShowTarget />
         <span className={`absolute hidden gap-2.5 md:flex ${fill ? "top-3 right-5" : "top-7 right-8"}`}><Bell /><UserMenu /></span>
       </div>
     </div>

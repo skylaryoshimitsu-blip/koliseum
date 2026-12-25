@@ -173,7 +173,7 @@ export function RunList(
   return (
     <ul className="m-0 flex list-none flex-col p-0">
       {runs.map(({ run, project }) => (
-        <li key={run.id} className="flex gap-3 border-b border-line py-2.5 last:border-b-0">
+        <li key={run.id} id={`at-${run.id}`} className="flex gap-3 border-b border-line py-2.5 last:border-b-0">
           <RunStatusDot status={run.status} />
           <span className="min-w-0 flex-1 text-[13px]">
             <span className="flex flex-wrap items-baseline gap-x-2">

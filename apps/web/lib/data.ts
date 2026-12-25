@@ -202,6 +202,9 @@ function pageOf(total: number, asked: number) {
   return { page, pages, total, from: (page - 1) * PAGE_SIZE, to: page * PAGE_SIZE - 1 };
 }
 
+/** A row's id from an address, or null. */
+export const rowId = (asked: unknown) => (typeof asked === "string" && /^[0-9a-f-]{36}$/.test(asked) ? asked : null);
+
 /** All activity, newest first, of one project or every one. */
 export async function loadActivity(project: string | null, asked: number): Promise<PageOf<EventView> & { projects: Project[]; project: Project | null }> {
   const supabase = await createClient();
@@ -227,7 +230,7 @@ export async function loadActivity(project: string | null, asked: number): Promi
 }
 
 /** All runs, newest first, of one project or every one, and of one kind or both. */
-export async function loadRuns(project: string | null, kind: RunKind | null, asked: number): Promise<PageOf<RunView> & { projects: Project[]; project: Project | null; automationNames: Record<string, string> }> {
+export async function loadRuns(project: string | null, kind: RunKind | null, asked: number, open: string | null = null): Promise<PageOf<RunView> & { projects: Project[]; project: Project | null; automationNames: Record<string, string> }> {
   const supabase = await createClient();
   const [{ projects, resources }, automations] = await Promise.all([
     projectIndex(supabase), supabase.from("automations").select("id, name"),
@@ -245,9 +248,15 @@ export async function loadRuns(project: string | null, kind: RunKind | null, ask
   const reading = supabase.from("runs").select("*").in("kind", kinds);
   const { data } = await (mine ? reading.or(mine) : reading)
     .order("started_at", { ascending: false }).order("id").range(from, to);
+  const rows = (data ?? []) as RunRow[];
+  // The one an alert is about comes along, also when it is no longer on this page.
+  if (open && !rows.some((r) => r.id === open)) {
+    const { data: extra } = await supabase.from("runs").select("*").eq("id", open).maybeSingle();
+    if (extra) rows.push(extra as RunRow);
+  }
 
   return {
-    rows: recentRuns((data ?? []).map((r) => toRun(r as RunRow)), resources, projects, PAGE_SIZE),
+    rows: recentRuns(rows.map(toRun), resources, projects, rows.length),
     ...at, projects, project: picked,
     automationNames: Object.fromEntries(((automations.data ?? []) as { id: string; name: string }[]).map((a) => [a.id, a.name])),
   };
@@ -291,7 +300,7 @@ export async function loadReportPdf(id: string): Promise<{ name: string; bytes: 
 }
 
 /** What sessions posted, newest first. Reports have their own page. */
-export async function loadLog(project: string | null, asked: number): Promise<PageOf<NoticeRow & { project: string | null }> & { projects: Project[]; project: Project | null }> {
+export async function loadLog(project: string | null, asked: number, open: string | null = null): Promise<PageOf<NoticeRow & { project: string | null }> & { projects: Project[]; project: Project | null }> {
   const supabase = await createClient();
   const { projects, resources } = await projectIndex(supabase);
   const picked = projects.find((p) => p.id === project) ?? null;
@@ -304,11 +313,16 @@ export async function loadLog(project: string | null, asked: number): Promise<Pa
   const reading = supabase.from("notices").select("id, kind, repo, body, at").neq("kind", "reports");
   const { data } = await (picked ? reading.in("repo", mine) : reading)
     .order("at", { ascending: false }).order("id").range(from, to);
+  const rows = (data ?? []) as NoticeRow[];
+  if (open && !rows.some((n) => n.id === open)) {
+    const { data: extra } = await supabase.from("notices").select("id, kind, repo, body, at").eq("id", open).maybeSingle();
+    if (extra) rows.push(extra as NoticeRow);
+  }
   const named = (repo: string | null) => {
     const id = repos.find((r) => r.name === repo)?.projectId;
     return projects.find((p) => p.id === id)?.name ?? repo?.split("/").at(-1) ?? null;
   };
-  return { rows: ((data ?? []) as NoticeRow[]).map((n) => ({ ...n, project: named(n.repo) })), ...at, projects, project: picked };
+  return { rows: rows.map((n) => ({ ...n, project: named(n.repo) })), ...at, projects, project: picked };
 }
 
 export async function loadAlerts(asked: number): Promise<PageOf<AlertRow>> {

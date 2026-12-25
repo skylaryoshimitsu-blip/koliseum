@@ -93,6 +93,13 @@ button {
   color: var(--color-faint);
 }
 
+/* The item an alert led to. */
+[data-shown] { animation: shown 4s ease-out; }
+@keyframes shown {
+  0%, 60% { box-shadow: 0 0 0 3px var(--color-blood); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+
 /* A model's reply, written as Markdown. */
 .reply {
   line-height: 1.6;

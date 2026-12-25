@@ -1,6 +1,7 @@
-/** Where a tap on an alert leads: marks it read and goes to its page. */
+/** Where a tap on an alert leads: marks it read and goes to what it is about. */
 
 import { NextResponse, type NextRequest } from "next/server";
+import { alertTarget, type OpenedAlert } from "@/lib/alert-target.ts";
 import { createClient, readSession } from "@/lib/supabase/server.ts";
 
 export async function GET(request: NextRequest) {
@@ -13,8 +14,8 @@ export async function GET(request: NextRequest) {
   const id = searchParams.get("id") ?? "";
   if (!/^[0-9a-f-]{36}$/.test(id)) return to("/alerts");
   const supabase = await createClient();
-  const { data } = await supabase.from("alerts").select("href").eq("id", id).maybeSingle();
+  const { data } = await supabase.from("alerts").select("title, body, href, key").eq("id", id).maybeSingle();
   if (!data) return to("/alerts");
   await supabase.rpc("read_alerts", { alert: id });
-  return to(data.href as string);
+  return to(await alertTarget(supabase, data as OpenedAlert));
 }

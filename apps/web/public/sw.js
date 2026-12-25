@@ -9,7 +9,9 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(alert.title ?? "Koliseum", {
     body: alert.body ?? "Something new in Koliseum",
     icon: "/icon-192.png",
-    tag: alert.id,
+    // The same alert again takes the old one's place, and pops up again. Without a tag, renotify is refused.
+    tag: alert.id ?? "koliseum",
+    renotify: true,
     data: { url: `/alerts/open?id=${encodeURIComponent(alert.id ?? "")}` },
   }));
 });
