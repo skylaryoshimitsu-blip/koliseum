@@ -14,10 +14,11 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
   if (!session.userId) redirect("/sign-in");
   if (session.needsEnrolment || session.needsSecondFactor) redirect("/mfa");
 
-  const { project, page } = await searchParams;
+  const { project, page, open } = await searchParams;
   const now = new Date();
+  const opened = typeof open === "string" && /^[0-9a-f-]{36}$/.test(open) ? open : null;
   const [list, shell] = await Promise.all([
-    loadReports(typeof project === "string" ? project : null, Number.parseInt(String(page), 10) || 1), loadShell(),
+    loadReports(typeof project === "string" ? project : null, Number.parseInt(String(page), 10) || 1, opened), loadShell(),
   ]);
   const filter = { project: list.project?.id ?? null };
 
@@ -29,7 +30,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
           <div className="min-w-0 sm:ml-auto"><ProjectFilter path="/reports" filter={filter} projects={list.projects} /></div>
         </header>
         <Panel title={`${list.total} in all, newest first`}>
-          <ReportList reports={list.rows} now={now} />
+          <ReportList reports={list.rows} open={opened} now={now} />
           <Pages path="/reports" filter={filter} page={list.page} pages={list.pages} />
         </Panel>
       </div>

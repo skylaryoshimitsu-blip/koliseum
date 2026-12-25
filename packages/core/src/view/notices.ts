@@ -26,13 +26,23 @@ export interface NoticeRow {
   at: string;
 }
 
+/** A row of public.alerts: something the owner is told about, here and on their phone. */
+export interface AlertRow {
+  id: string;
+  kind: NoticeKind;
+  title: string;
+  body: string;
+  at: string;
+  read_at: string | null;
+}
+
 export type NoticeKind = "approvals" | "agents" | "alerts" | "reports" | "lessons" | "log";
 
 /** The switches, in the order Settings shows them. */
 export const NOTICE_KINDS: { kind: NoticeKind; label: string; about: string }[] = [
   { kind: "approvals", label: "Approvals", about: "Something needs your approval. It always shows on Home." },
-  { kind: "agents", label: "Agent finished", about: "A session ended or was stopped" },
-  { kind: "alerts", label: "Problems", about: "Failed deploys, the database and engine checks, and automations that failed" },
+  { kind: "agents", label: "Agent finished", about: "A session ended, failed or was stopped" },
+  { kind: "alerts", label: "Problems", about: "Failed deploys, stuck agents, critical database warnings, and checks or automations that went wrong" },
   { kind: "reports", label: "Reports", about: "Work reports, the morning brief and the weekly report" },
   { kind: "lessons", label: "Lessons", about: "A new lesson to approve or reject" },
   { kind: "log", label: "Session log", about: "Sessions starting, commits, pushes, plans and proof" },

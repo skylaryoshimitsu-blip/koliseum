@@ -10,13 +10,13 @@ import { askForFix } from "@/app/actions.ts";
 import { QUIET, stampWords } from "./bits.tsx";
 import { Markdown } from "./markdown.tsx";
 
-export function ReportList({ reports, now }: { reports: ReportRow[]; now: Date }) {
+export function ReportList({ reports, open, now }: { reports: ReportRow[]; open: string | null; now: Date }) {
   if (reports.length === 0) return <p className="m-0 text-[13px] text-muted">No reports yet.</p>;
   return (
     <ul className="m-0 flex list-none flex-col p-0">
       {reports.map((r) => (
         <li key={r.id} className="border-b border-line last:border-b-0">
-          <details className="group">
+          <details className="group" open={r.id === open}>
             <summary className="flex cursor-pointer list-none items-baseline gap-3 py-3 text-[13px] [&::-webkit-details-marker]:hidden">
               <span aria-hidden="true" className="text-accent transition-transform group-open:rotate-90">›</span>
               <span className="min-w-0 flex-1">

@@ -1,15 +1,16 @@
 "use client";
 
-/** The Settings page: chat, the name on Home, the connections and the authenticator. */
+/** The Settings page: chat, the name on Home, alerts, the connections and the authenticator. */
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { connectionFlags, NOTICE_KINDS, type Connection, type NoticeKind } from "@koliseum/core";
+import { connectionFlags, NOTICE_KINDS, type Connection } from "@koliseum/core";
 import type { SettingsData } from "@/lib/shapes.ts";
-import { saveSettings, showChatModel, switchDiscord, type ActionResult } from "@/app/actions.ts";
+import { saveSettings, showChatModel, switchAlert, switchDiscord, type ActionResult } from "@/app/actions.ts";
 import { MfaFlow } from "@/app/mfa/mfa-flow.tsx";
 import { createClient } from "@/lib/supabase/client.ts";
 import { removeOldAuthenticators } from "@/lib/supabase/authenticators.ts";
+import { PhoneAlerts } from "./phone-alerts.tsx";
 import { SettingsTabs } from "./settings-tabs.tsx";
 import { FIELD, Panel, PROVIDER_LABEL, QUIET, sinceWords, SOLID } from "./bits.tsx";
 
@@ -21,7 +22,8 @@ export function Settings({ data, connections, authenticators, now }: {
       <SettingsTabs page="/settings" />
       <Panel title="Chat">{data.chat ? <Chat chat={data.chat} /> : <Unread />}</Panel>
       <Panel title="Your name">{data.name === null ? <Unread /> : <Name name={data.name} />}</Panel>
-      <Panel title="Discord">{data.discordOff === null ? <Unread /> : <Discord off={data.discordOff} />}</Panel>
+      <Panel title="Alerts">{data.off === null ? <Unread /> : <Alerts off={data.off} />}</Panel>
+      {data.devices === null ? <Panel title="Phone alerts"><Unread /></Panel> : <PhoneAlerts devices={data.devices} now={new Date(now)} />}
       <Connections connections={connections} at={new Date(now)} />
       <Authenticator count={authenticators} />
     </div>
@@ -134,28 +136,37 @@ function Name({ name: saved }: { name: string }) {
   );
 }
 
-function Discord({ off }: { off: NoticeKind[] }) {
+/** Where each kind of message goes. */
+function Alerts({ off }: { off: NonNullable<SettingsData["off"]> }) {
   const { busy, change, words } = useChange();
+  const column = "w-[62px] flex-none text-center";
   return (
     <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
-      <legend className="sr-only">Sent to Discord</legend>
-      <div className="mb-1 flex flex-wrap items-center gap-3">
+      <legend className="sr-only">Where alerts go</legend>
+      <div className="mb-2 flex flex-wrap items-center gap-3">
         <p className="m-0 text-[13px] text-muted">
-          What gets sent to Discord. All of it stays in Koliseum either way.
+          Koliseum: the bell, and your phone when it is turned on below. Everything stays under Reports and Log either way.
         </p>
         {words}
       </div>
+      <div aria-hidden="true" className="flex items-end gap-2 pb-1.5 text-[11px] text-faint">
+        <span className="flex-1" /><span className={column}>Koliseum</span><span className={column}>Discord</span>
+      </div>
       {NOTICE_KINDS.map(({ kind, label, about }) => (
-        <label key={kind} className="flex items-start gap-3 border-t border-line py-2.5 text-[13px] first-of-type:border-t-0">
-          <input
-            type="checkbox" role="switch" aria-label={label} checked={!off.includes(kind)}
-            onChange={(e) => { const send = e.target.checked; change(() => switchDiscord(kind, send)); }} className="switch mt-0.5"
-          />
-          <span className="min-w-0">
+        <div key={kind} className="flex items-start gap-2 border-t border-line py-2.5 text-[13px]">
+          <span className="min-w-0 flex-1 pr-1">
             {label}
             <span className="block text-[12px] text-muted">{about}</span>
           </span>
-        </label>
+          {([["Koliseum", off.koliseum, switchAlert], ["Discord", off.discord, switchDiscord]] as const).map(([place, without, flip]) => (
+            <label key={place} className={`${column} py-0.5`}>
+              <input
+                type="checkbox" role="switch" aria-label={`${label} in ${place}`} checked={!without.includes(kind)}
+                onChange={(e) => { const on = e.target.checked; change(() => flip(kind, on)); }} className="switch"
+              />
+            </label>
+          ))}
+        </div>
       ))}
       <p className="mt-1 mb-0 text-[12px] text-faint">Messages to a client&rsquo;s team channel are not affected.</p>
     </fieldset>

@@ -11,6 +11,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Health } from "@koliseum/core";
+import { Bell } from "./alerts.tsx";
 import { FIELD, HEALTH_LABEL } from "./bits.tsx";
 import { FoldIcon, useFolds } from "./folds.tsx";
 import { UserMenu } from "./user-menu.tsx";
@@ -64,7 +65,7 @@ export function Shell({
           >
             {open ? "Close" : "Menu"}
           </button>
-          <span className="md:hidden"><UserMenu /></span>
+          <span className="flex gap-2.5 md:hidden"><Bell /><UserMenu /></span>
         </div>
 
         {/* Any link closes it again, also one to the page already open. */}
@@ -109,10 +110,10 @@ export function Shell({
         </div>
       </nav>
 
-      {/* The top of the page leaves room for the account button, and the bottom for the floating chat. */}
-      <div className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${fill ? "" : "pb-24 md:[&>div>:first-child]:pr-[54px] min-[1180px]:[&>div[class*=max-w]>:first-child]:pr-0"}`}>
+      {/* The top of the page leaves room for the bell and the account button, and the bottom for the floating chat. */}
+      <div className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${fill ? "" : "pb-24 md:[&>div>:first-child]:pr-[102px] min-[1280px]:[&>div[class*=max-w]>:first-child]:pr-0"}`}>
         {children}
-        <span className={`absolute hidden md:block ${fill ? "top-3 right-5" : "top-7 right-8"}`}><UserMenu /></span>
+        <span className={`absolute hidden gap-2.5 md:flex ${fill ? "top-3 right-5" : "top-7 right-8"}`}><Bell /><UserMenu /></span>
       </div>
     </div>
   );
