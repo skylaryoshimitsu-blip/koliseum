@@ -82,6 +82,7 @@ tests without touching the network or really waiting out a rate limit.
 | GitHub | **POST** | `/user/repos` (`new-project` only, on Golden's confirm) |
 | GitHub | **PATCH** | `/repos/skylaryoshimitsu-blip/agent-kit/pulls/{number}` (`lessons` only, to close a lesson Golden rejects) |
 | GitHub | GET | `/repos/{repo}` (`new-project` only, to see whether a name is free) |
+| GitHub | GET | `/repos/{repo}/contents/supabase/migrations` and `/repos/{repo}/git/blobs/{sha}` (`database-changes` only) |
 | Vercel | GET | `/v2/user` |
 | Vercel | GET | `/v10/projects?limit=100[&from=N][&teamId=…]` |
 | Vercel | GET | `/v7/deployments?projectId={id}&limit=N[&target=…][&teamId=…]` |
@@ -98,6 +99,8 @@ tests without touching the network or really waiting out a rate limit.
 | Supabase | GET | `/v1/projects` |
 | Supabase | GET | `/v1/projects/{ref}/advisors/security` |
 | Supabase | GET | `/v1/projects/{ref}/advisors/performance` |
+| Supabase | GET | `/v1/projects/{ref}/database/migrations` (`database-changes` only) |
+| Supabase | **POST** | `/v1/projects/{ref}/database/migrations` (`database-changes` only, on Golden's confirm) |
 
 **A connection covers named GitHub accounts** (`connections.owners`), so two
 tokens that can see the same repository don't list it twice. A client's repos
@@ -366,6 +369,23 @@ the free plan, so it cannot start a paid one, and with no room nothing is made. 
 the project's variables itself, for previews and the live site: Koliseum never sees them.
 
 `GITHUB_TOKEN_CREATE` has one permission, Repository creation, so it cannot change code.
+
+### Applying database changes
+
+Agents write migrations and never apply them. On the task page of a project whose database
+Koliseum made, **Database changes** shows each merged migration the database does not have
+yet, with its SQL. Apply runs them in order through the `database-changes` function, with
+`SB_TOKEN_APPLY`, and stops at the first that fails.
+
+- **What was shown is what runs.** The page sends each file's git fingerprint, and nothing
+  is applied if main holds anything else by then.
+- **Only databases in `new_projects`** can be named (`task_database`), and never Koliseum's
+  own, which the token could also reach. `begin_database_change` wants the owner with the
+  second factor, so no agent can apply one.
+- Supabase gives an applied change its own version number, so changes are matched by name.
+- Each one is a row in `database_changes`, with the exact SQL and how it ended.
+
+`SB_TOKEN_APPLY` has one permission, Migrations, for the organization the databases are in.
 
 ### Lessons from agents
 

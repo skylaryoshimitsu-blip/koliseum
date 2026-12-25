@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { readSession } from "@/lib/supabase/server.ts";
-import { loadShell, loadTask } from "@/lib/data.ts";
+import { hasDatabase, loadShell, loadTask } from "@/lib/data.ts";
 import { shellProjects, engineStatus } from "@/lib/shell-props.ts";
 import { Shell } from "@/components/shell.tsx";
 import { Task } from "@/components/task.tsx";
@@ -16,7 +16,7 @@ export default async function TaskPage({ params }: PageProps<"/tasks/[id]">) {
 
   const { id } = await params;
   if (!UUID.test(id)) notFound();
-  const [task, shell] = await Promise.all([loadTask(id), loadShell()]);
+  const [task, shell, database] = await Promise.all([loadTask(id), loadShell(), hasDatabase(id)]);
   if (!task) notFound();
 
   return (
@@ -33,7 +33,7 @@ export default async function TaskPage({ params }: PageProps<"/tasks/[id]">) {
             {task.conversation_id ? <Link href={`/chat/${task.conversation_id}`}>Open its chat</Link> : null}
           </p>
         </div>
-        <Task task={task} />
+        <Task task={task} database={database} />
       </div>
     </Shell>
   );
