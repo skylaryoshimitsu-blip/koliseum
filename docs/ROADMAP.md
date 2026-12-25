@@ -98,6 +98,13 @@ with one repair: Vercel refused the first try at making the database. The cause 
 - Exit test: a new app goes from an idea to a live address with its own database,
   without Golden opening GitHub, Vercel or Supabase.
 
+## Finish: Settings, design and alerts
+
+**Status: live.** The Settings page, the redesign, reports and the log inside Koliseum,
+and alerts in Koliseum and on the phone, with a switch for each kind there and in Discord.
+Left to do: the ChatGPT import (Phase 4), the end of the automations' trial (Phase 3), and
+checking a pop-up on Golden's phone.
+
 ## Phase 7: Communication and prospecting inbox
 
 **Status: moved to Zenyra Pipeline, after Koliseum is fully set up.** Step 1, LinkedIn
