@@ -1,7 +1,7 @@
 /**
  * Makes a new project's private GitHub repo and its Vercel project.
  *
- * Both are looked for before they are made and again when the answer is not a plain
+ * Everything is looked for before they are made and again when the answer is not a plain
  * yes, so an attempt that stopped halfway can be repeated without making anything twice.
  */
 
@@ -40,7 +40,7 @@ export interface CreateDeps extends NewProjectDeps {
   createToken: string;
 }
 
-interface GhRepo { id: number; full_name: string; private: boolean; created_at: string }
+interface GhRepo { id: number; full_name: string; private: boolean; created_at: string; default_branch: string }
 interface VcProject { id: string; link?: { type?: string; org?: string; repo?: string } | null }
 
 async function find<T>(url: string, token: string, deps: NewProjectDeps, extraHeaders = {}): Promise<T | null> {
@@ -53,6 +53,10 @@ async function find<T>(url: string, token: string, deps: NewProjectDeps, extraHe
 }
 const findRepo = (slug: string, deps: NewProjectDeps) =>
   find<GhRepo>(`${API}/repos/${REPO_OWNER}/${slug}`, deps.githubToken, deps, HEADERS);
+/** Whether anything was ever deployed there. */
+const deployed = async (site: string, deps: NewProjectDeps) =>
+  (await new HttpClient({ token: deps.vercelToken, fetch: deps.fetch })
+    .getJson<{ deployments: unknown[] }>(`${VERCEL}/v7/deployments?projectId=${site}&limit=1`, deps.signal)).deployments.length > 0;
 const findSite = (slug: string, deps: NewProjectDeps) =>
   find<VcProject>(`${VERCEL}/v9/projects/${slug}`, deps.vercelToken, deps);
 
@@ -76,6 +80,11 @@ async function post(url: string, token: string, body: unknown, deps: NewProjectD
   } catch {
     return { status: 0, body: null };
   }
+}
+
+function vercelSaid(body: unknown): string {
+  const said = (body as { error?: { message?: string } } | null)?.error?.message;
+  return said ? `Vercel said: ${said.slice(0, 300)}` : "Vercel did not confirm it. Try again.";
 }
 
 /** Reads as nothing found when it cannot be read: the caller then reports what the request said. */
@@ -114,12 +123,23 @@ export async function createProject(slug: string, since: string, deps: CreateDep
   if (!site) {
     const made = await post(`${VERCEL}/v11/projects`, deps.vercelToken, { name: slug, gitRepository: { type: "github", repo: full } }, deps);
     site = made.status === 200 || made.status === 201 ? made.body as VcProject : await lookAgain(findSite(slug, deps));
-    if (!site) {
-      const said = (made.body as { error?: { message?: string } } | null)?.error?.message;
-      return { githubId, error: "The repo is made, but not the Vercel project. " +
-        (said ? `Vercel said: ${said.slice(0, 300)}` : "Vercel did not confirm it. Try again.") };
-    }
+    if (!site) return { githubId, error: `The repo is made, but not the Vercel project. ${vercelSaid(made.body)}` };
   }
   if (!linked(site)) return { githubId, error: `The repo is made. The Vercel project called ${slug} is not connected to it, so it was left alone.` };
+
+  // Vercel makes a project's first deploy the live one, whatever branch it is from, and
+  // counts it even if it fails. So the empty repo takes that place, not an agent's branch.
+  try {
+    if (await deployed(site.id, deps)) return { githubId, vercelId: site.id };
+  } catch {
+    return { githubId, error: "The repo and the Vercel project are made. Vercel could not be read, so the first deploy is not. Try again." };
+  }
+  const first = await post(`${VERCEL}/v13/deployments`, deps.vercelToken, {
+    name: slug, project: site.id, target: "production", projectSettings: { framework: null },
+    gitSource: { type: "github", repoId: repo.id, ref: repo.default_branch },
+  }, deps);
+  if (first.status !== 200 && !await deployed(site.id, deps).catch(() => false)) {
+    return { githubId, error: `The repo and the Vercel project are made, but not the first deploy. ${vercelSaid(first.body)}` };
+  }
   return { githubId, vercelId: site.id };
 }
