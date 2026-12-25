@@ -124,3 +124,9 @@ export interface ChatData {
   spentUsd: number;
   capUsd: number;
 }
+
+export interface SettingsData {
+  /** Null when it could not be read, so the form never saves over it. */
+  chat: { capUsd: number; spentUsd: number; defaultModel: string; models: ChatModelRow[]; providers: ModelProviderRow[] } | null;
+  name: string | null;
+}

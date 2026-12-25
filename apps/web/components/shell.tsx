@@ -4,8 +4,6 @@
  * The app frame: the left navigation rail from the Home mockup, plus the main
  * content area. Home and the project page both render inside it so the rail is
  * always present. On a phone the rail folds into one Menu button.
- *
- * Settings is still to be built, so it is shown but visibly inert.
  */
 
 import Link from "next/link";
@@ -67,58 +65,49 @@ export function Shell({
           id="menu" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}
           className={`${open ? "flex" : "hidden"} flex-col gap-1 pt-3 md:flex md:flex-1 md:pt-0`}
         >
-
-        {projects.length > 0 ? (
-          <div className="mb-3.5 flex flex-col gap-1 px-2">
-            <span className="text-[11px] uppercase tracking-[0.06em] text-faint">Jump to project</span>
-            <div className="flex flex-col">
-              {projects.map((p) => (
-                <Link
-                  key={p.id}
-                  href={`/projects/${p.id}`}
-                  className={`flex items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-[13px] ${
-                    pathname === `/projects/${p.id}`
-                      ? "bg-card-raised text-ink"
-                      : "text-muted hover:bg-card hover:text-ink"
-                  }`}
-                >
-                  <span className="truncate">{p.name}</span>
-                  <span aria-hidden="true" className={HEALTH_COLOUR[p.health]}>●</span>
-                </Link>
-              ))}
+          {projects.length > 0 ? (
+            <div className="mb-3.5 flex flex-col gap-1 px-2">
+              <span className="text-[11px] uppercase tracking-[0.06em] text-faint">Jump to project</span>
+              <div className="flex flex-col">
+                {projects.map((p) => (
+                  <Link
+                    key={p.id}
+                    href={`/projects/${p.id}`}
+                    className={`flex items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-[13px] ${
+                      pathname === `/projects/${p.id}`
+                        ? "bg-card-raised text-ink"
+                        : "text-muted hover:bg-card hover:text-ink"
+                    }`}
+                  >
+                    <span className="truncate">{p.name}</span>
+                    <span aria-hidden="true" className={HEALTH_COLOUR[p.health]}>●</span>
+                  </Link>
+                ))}
+              </div>
             </div>
+          ) : null}
+
+          <NavLink href="/" label="Home" active={onHome} />
+          <NavLink href="/" label="Projects" active={onProject} />
+          <NavLink href="/chat" label="Chat" active={pathname === "/chat" || pathname.startsWith("/chat/")} />
+          <NavLink href="/inbox" label="Inbox" active={pathname === "/inbox"} />
+          <NavLink href="/agents" label="Agents" active={pathname === "/agents"} />
+          <NavLink href="/automations" label="Automations" active={pathname === "/automations"} />
+          <NavLink href="/settings" label="Settings" active={pathname === "/settings"} />
+
+          <div className="mt-auto flex flex-col gap-1.5 rounded-[10px] border border-line px-2.5 py-3 text-[12px] text-muted">
+            <span className="flex items-center gap-2">
+              <span
+                className={`size-2 rounded-full ${engine.online ? "bg-good" : "bg-warn"}`}
+                aria-hidden="true"
+              />
+              {engine.online ? "Engine online" : "Engine quiet"}
+            </span>
+            <span>
+              {engine.connectionsOk} of {engine.connectionsTotal} connection
+              {engine.connectionsTotal === 1 ? "" : "s"} syncing
+            </span>
           </div>
-        ) : null}
-
-        <NavLink href="/" label="Home" active={onHome} />
-        <NavLink href="/" label="Projects" active={onProject} />
-        <NavLink href="/chat" label="Chat" active={pathname === "/chat" || pathname.startsWith("/chat/")} />
-        <NavLink href="/inbox" label="Inbox" active={pathname === "/inbox"} />
-        <NavLink href="/agents" label="Agents" active={pathname === "/agents"} />
-        <NavLink href="/automations" label="Automations" active={pathname === "/automations"} />
-
-        <span
-          aria-disabled="true"
-          title="Not built yet"
-          className="flex cursor-default items-center justify-between rounded-[8px] px-2.5 py-2.5 text-[13px] text-faint"
-        >
-          Settings
-          <span className="rounded-[6px] border border-line px-1.5 text-[10px] uppercase tracking-[0.04em]">soon</span>
-        </span>
-
-        <div className="mt-auto flex flex-col gap-1.5 rounded-[10px] border border-line px-2.5 py-3 text-[12px] text-muted">
-          <span className="flex items-center gap-2">
-            <span
-              className={`size-2 rounded-full ${engine.online ? "bg-good" : "bg-warn"}`}
-              aria-hidden="true"
-            />
-            {engine.online ? "Engine online" : "Engine quiet"}
-          </span>
-          <span>
-            {engine.connectionsOk} of {engine.connectionsTotal} connection
-            {engine.connectionsTotal === 1 ? "" : "s"} syncing
-          </span>
-        </div>
         </div>
       </nav>
 

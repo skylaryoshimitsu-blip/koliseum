@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client.ts";
+import { removeOldAuthenticators, workingAuthenticators } from "@/lib/supabase/authenticators.ts";
 
 interface Enrolment {
   factorId: string;
@@ -10,10 +11,15 @@ interface Enrolment {
   secret: string;
 }
 
-export function MfaFlow({ mode }: { mode: "enrol" | "challenge" }) {
+/**
+ * "replace" is an enrolment by someone who already has an authenticator: once the new
+ * one has given a right code, the others go. `onReplaced` hears whether they did.
+ */
+export function MfaFlow({ mode, onReplaced }: { mode: "enrol" | "challenge" | "replace"; onReplaced?: (oldGone: boolean) => void }) {
   const router = useRouter();
   const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
-  const [factorId, setFactorId] = useState<string | null>(null);
+  // More than one only while an old authenticator still has to be removed.
+  const [factorIds, setFactorIds] = useState<string[]>([]);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -24,7 +30,7 @@ export function MfaFlow({ mode }: { mode: "enrol" | "challenge" }) {
     (async () => {
       const supabase = createClient();
 
-      if (mode === "enrol") {
+      if (mode !== "challenge") {
         // Clear any half-finished enrolment first. Without this a second
         // attempt collides with the first on the authenticator's name, and the
         // unverified factors pile up.
@@ -38,6 +44,7 @@ export function MfaFlow({ mode }: { mode: "enrol" | "challenge" }) {
 
         const { data, error: enrolError } = await supabase.auth.mfa.enroll({
           factorType: "totp",
+          issuer: "Koliseum",
           // Unique per attempt, so retries never clash on the name.
           friendlyName: `Authenticator ${new Date().toISOString().replace(/[:.]/g, "-")}`,
         });
@@ -51,22 +58,18 @@ export function MfaFlow({ mode }: { mode: "enrol" | "challenge" }) {
           qr: data.totp.qr_code,
           secret: data.totp.secret,
         });
-        setFactorId(data.id);
+        setFactorIds([data.id]);
         return;
       }
 
-      const { data, error: listError } = await supabase.auth.mfa.listFactors();
-      if (cancelled) return;
-      if (listError) {
-        setError(listError.message);
-        return;
+      try {
+        const working = await workingAuthenticators(supabase);
+        if (cancelled) return;
+        setFactorIds(working);
+        if (working.length === 0) setError("No authenticator is enrolled on this account.");
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Could not reach Supabase. Try again.");
       }
-      const verified = (data.totp ?? []).find((f) => f.status === "verified");
-      if (!verified) {
-        setError("No authenticator is enrolled on this account.");
-        return;
-      }
-      setFactorId(verified.id);
     })();
     return () => {
       cancelled = true;
@@ -75,27 +78,25 @@ export function MfaFlow({ mode }: { mode: "enrol" | "challenge" }) {
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!factorId) return;
+    if (factorIds.length === 0) return;
     setError(null);
     setBusy(true);
 
     const supabase = createClient();
-    const { data: challenge, error: challengeError } =
-      await supabase.auth.mfa.challenge({ factorId });
-    if (challengeError) {
-      setError(challengeError.message);
+    let refused: string | null = null;
+    for (const factorId of factorIds) {
+      const { error: codeError } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: code.trim() });
+      refused = codeError?.message ?? null;
+      if (!refused) break;
+    }
+    if (refused) {
+      setError(refused);
       setBusy(false);
       return;
     }
 
-    const { error: verifyError } = await supabase.auth.mfa.verify({
-      factorId,
-      challengeId: challenge.id,
-      code: code.trim(),
-    });
-    if (verifyError) {
-      setError(verifyError.message);
-      setBusy(false);
+    if (mode === "replace") {
+      onReplaced?.(await removeOldAuthenticators(supabase));
       return;
     }
 
@@ -155,21 +156,23 @@ export function MfaFlow({ mode }: { mode: "enrol" | "challenge" }) {
 
         <button
           type="submit"
-          disabled={busy || !factorId || code.length !== 6}
+          disabled={busy || factorIds.length === 0 || code.length !== 6}
           className="mt-1 rounded-[10px] bg-accent px-4 py-3 text-[13px] font-semibold text-ground disabled:opacity-60"
         >
-          {busy ? "Checking…" : mode === "enrol" ? "Confirm and continue" : "Continue"}
+          {busy ? "Checking…" : mode === "challenge" ? "Continue" : mode === "enrol" ? "Confirm and continue" : "Confirm and replace"}
         </button>
       </form>
 
-      <form action="/auth/sign-out" method="post">
-        <button
-          type="submit"
-          className="bg-transparent text-[13px] text-muted underline-offset-4 hover:underline"
-        >
-          Sign out
-        </button>
-      </form>
+      {mode === "replace" ? null : (
+        <form action="/auth/sign-out" method="post">
+          <button
+            type="submit"
+            className="bg-transparent text-[13px] text-muted underline-offset-4 hover:underline"
+          >
+            Sign out
+          </button>
+        </form>
+      )}
     </div>
   );
 }
