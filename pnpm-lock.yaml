@@ -81,6 +81,9 @@ importers:
       '@anthropic-ai/sdk':
         specifier: 1.23.0
         version: 1.23.0(zod@4.6.7)
+      '@zip.js/zip.js':
+        specifier: 2.27.0
+        version: 2.27.0
       openai:
         specifier: 7.80.0
         version: 7.80.0(zod@4.6.7)

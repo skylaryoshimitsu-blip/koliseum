@@ -16,8 +16,8 @@ export async function GET(_: Request, { params }: RouteContext<"/chat/files/[id]
   const { data } = await supabase.from("message_files").select("*").eq("id", id).maybeSingle();
   const file = data as MessageFileRow | null;
   const link = file && await supabase.storage.from("chat-files")
-    // A browser guesses a text file's encoding wrong, so that one is downloaded.
-    .createSignedUrl(file.path, LINK_SECONDS, file.kind === "text" ? { download: file.name } : {});
+    // A browser guesses a text file's encoding wrong, so that one is downloaded, as a zip is.
+    .createSignedUrl(file.path, LINK_SECONDS, file.kind === "text" || file.kind === "zip" ? { download: file.name } : {});
   if (!link?.data) return new NextResponse("Not found", { status: 404 });
   return NextResponse.redirect(link.data.signedUrl, { headers: { "cache-control": "private, no-store" } });
 }

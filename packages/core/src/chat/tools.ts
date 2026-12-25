@@ -132,7 +132,7 @@ const TOOLS: Tool[] = [
   {
     name: "suggest_task",
     suggests: true,
-    description: "Put a card under your reply that makes a task for a coding agent from a spec you write. When the owner confirms it, the task's spec waits for approval on Home. One a reply.",
+    description: "Put a card under your reply that gives a coding agent a task, from a spec you write. The owner approves it there, which starts the agent, with every file attached to this chat. One a reply.",
     parameters: schema({
       title: { type: "string", description: "Short, up to 200 characters." },
       spec: { type: "string", description: "What to change, where, and how to check it is done. All of it is shown on the card." },

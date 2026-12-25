@@ -69,4 +69,11 @@ describe("taskText", () => {
     expect(text).toContain("\nContinue pull request: https://github.com/me/bakery/pull/7\n");
     expect(text.indexOf("Use a 24-hour clock.")).toBeLessThan(text.indexOf("Show the hours."));
   });
+
+  it("lists the files before the spec, and leaves merging and live SQL to Golden", () => {
+    const text = taskText({ ...task, files: [{ name: "hand off.zip", size: 1200, url: "https://x.example/sign/a?token=t" }] });
+    expect(text).toContain('- "hand off.zip", 1200 bytes: https://x.example/sign/a?token=t');
+    expect(text).toContain("To go live");
+    expect(text.indexOf("hand off.zip")).toBeLessThan(text.indexOf("Show the hours."));
+  });
 });

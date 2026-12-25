@@ -248,13 +248,13 @@ function WaitingOnYou({ approvals, agents, alerts, at }: {
 }
 
 function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
-  const { approval, repo, branch, project, scheduled } = view;
+  const { approval, repo, branch, project, scheduled, agentRepo } = view;
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const decide = (decision: "approved" | "rejected") => {
     setError(null);
     start(async () => {
-      const res = scheduled && decision === "approved"
+      const res = agentRepo && decision === "approved"
         ? await approveAgentJob(approval.id) : await decideApproval(approval.id, decision);
       if (!res.ok) setError(res.error ?? "Could not record the decision.");
     });
@@ -283,7 +283,7 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
           onClick={() => decide("approved")}
           className="rounded-[7px] bg-good px-2.5 py-1 text-[12px] font-medium text-ground disabled:opacity-50"
         >
-          {scheduled ? "Approve and start" : "Approve"}
+          {agentRepo ? "Approve and start" : "Approve"}
         </button>
         <button
           type="button"

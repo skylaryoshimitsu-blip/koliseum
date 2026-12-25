@@ -36,8 +36,10 @@ export interface ApprovalView {
   repo: string | null;
   branch: string | null;
   project: string | null;
-  /** An agent's scheduled job or a new project's first version, which one tap approves and starts. */
+  /** An agent's scheduled job or a new project's first version. */
   scheduled: boolean;
+  /** Where an agent would work on it: one tap approves the spec and starts the agent. */
+  agentRepo: string | null;
 }
 
 export interface HomeData {

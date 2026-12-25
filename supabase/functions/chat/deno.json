@@ -1,7 +1,8 @@
 {
   "imports": {
     "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@1.23.0",
-    "openai": "npm:openai@7.80.0"
+    "openai": "npm:openai@7.80.0",
+    "@zip.js/zip.js": "npm:@zip.js/zip.js@2.27.0"
   },
   "compilerOptions": {
     "lib": ["deno.window", "deno.unstable"],

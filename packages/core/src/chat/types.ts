@@ -31,7 +31,7 @@ export interface ChatModelRow {
   sort: number;
   tools: ToolLevel;
   /** What it can read besides text. */
-  files: Exclude<FileKind, "text">[];
+  files: Exclude<FileKind, "text" | "zip">[];
 }
 
 /** What a model may use in chat: nothing, lookups, or lookups and cards that suggest an action. */
@@ -85,7 +85,7 @@ export interface ChatSpecRow {
 }
 
 /** An action a reply suggested, read from what it would act on. Nothing happens until it is confirmed. */
-/** The agent fields are for a start card. */
+/** The agent fields are for a start card; a task's card has the repo too. */
 export interface ChatCardRow extends AgentState {
   id: string;
   message_id: string;
@@ -107,6 +107,8 @@ export interface ChatCardRow extends AgentState {
   notify: "discord" | "home" | "both" | null;
   /** How the run it started went. Null until confirmed. */
   run_status: RunStatus | null;
+  /** For a task: the names of the files that go with it. */
+  files: string[];
 }
 
 /** Where an agent works, and once started, how it is doing. */
