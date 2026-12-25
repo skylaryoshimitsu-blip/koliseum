@@ -39,13 +39,16 @@ body {
   margin: 0;
 }
 
-a {
-  color: var(--color-accent);
-  text-decoration: none;
-}
+/* In the base layer, so a colour set on a link itself wins. */
+@layer base {
+  a {
+    color: var(--color-accent);
+    text-decoration: none;
+  }
 
-a:hover {
-  color: var(--color-accent-bright);
+  a:hover {
+    color: var(--color-accent-bright);
+  }
 }
 
 button {

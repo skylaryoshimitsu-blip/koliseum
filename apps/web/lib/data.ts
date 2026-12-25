@@ -7,22 +7,21 @@
  */
 
 import {
-  automationViews, manilaDayStart, NEW_WARNING_DAYS, toApproval, toAutomation, toConnection, toDatabaseWarning, toProject, toResource, toRun, toStoredEvent, toSyncState,
+  automationViews, manilaDayStart, NEW_WARNING_DAYS, recentRuns, toApproval, toAutomation, toConnection, toDatabaseWarning, toProject, toResource, toRun, toStoredEvent, toSyncState,
   type AgentRow, type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type DatabaseWarningRow, type ProjectRow,
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
-  type ScheduledAgent,
+  type RunView, type ScheduledAgent,
   type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type TaskAgentRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import {
-  AGENT_TASK_DAYS, EVENT_WINDOW, FEED_SIZE, RUNS_LIMIT,
+  AGENT_TASK_DAYS, EVENT_WINDOW, PAGE_SIZE, PROJECT_EVENTS, RUNS_WINDOW,
   type AgentsData, type ApprovalView, type AutomationsData, type ChatData, type HomeData, type ProjectDetail, type SettingsData,
-  type UnfinishedProject,
+  type EventView, type PageOf, type RunKind, type UnfinishedProject,
 } from "./shapes.ts";
-import type { Connection, Project, SyncState } from "@koliseum/core";
+import type { Connection, Project, Resource, StoredEvent, SyncState } from "@koliseum/core";
 
-export { FEED_SIZE } from "./shapes.ts";
 export type { HomeData, ProjectDetail } from "./shapes.ts";
 
 
@@ -45,7 +44,7 @@ export async function loadHome(): Promise<HomeData> {
         .from("runs")
         .select("*")
         .order("started_at", { ascending: false })
-        .limit(RUNS_LIMIT),
+        .limit(RUNS_WINDOW),
       // Pending gates, with the repo/branch of the run that raised each, or its task's project.
       supabase
         .from("approvals")
@@ -144,7 +143,7 @@ export async function loadProject(projectId: string): Promise<ProjectDetail> {
   const { data: eventRows } = ids.length
     ? await supabase
         .from("events").select("*").in("resource_id", ids)
-        .order("occurred_at", { ascending: false }).limit(FEED_SIZE)
+        .order("occurred_at", { ascending: false }).limit(PROJECT_EVENTS)
     : { data: [] as EventRow[] };
 
   // Runs reach a project the same way they do on Home: by repo. A GitHub
@@ -155,7 +154,7 @@ export async function loadProject(projectId: string): Promise<ProjectDetail> {
   const { data: runRows } = repoNames.length
     ? await supabase
         .from("runs").select("*").in("repo", repoNames)
-        .order("started_at", { ascending: false }).limit(RUNS_LIMIT)
+        .order("started_at", { ascending: false }).limit(RUNS_WINDOW)
     : { data: [] as RunRow[] };
 
   return {
@@ -163,6 +162,89 @@ export async function loadProject(projectId: string): Promise<ProjectDetail> {
     resources,
     events: (eventRows ?? []).map((r) => toStoredEvent(r as EventRow)),
     runs: (runRows ?? []).map((r) => toRun(r as RunRow)),
+  };
+}
+
+/** What the project cards count from. */
+export async function loadProjects(): Promise<{ resources: Resource[]; events: StoredEvent[] }> {
+  const supabase = await createClient();
+  const [resources, events] = await Promise.all([
+    supabase.from("resources").select("*").eq("archived", false),
+    supabase.from("events").select("*").order("occurred_at", { ascending: false }).limit(EVENT_WINDOW),
+  ]);
+  return {
+    resources: (resources.data ?? []).map((r) => toResource(r as ResourceRow)),
+    events: (events.data ?? []).map((r) => toStoredEvent(r as EventRow)),
+  };
+}
+
+/** Projects by id, and the resources that lead to them. */
+async function projectIndex(supabase: Awaited<ReturnType<typeof createClient>>) {
+  const [projects, resources] = await Promise.all([
+    supabase.from("projects").select("*").order("name"),
+    supabase.from("resources").select("*").not("project_id", "is", null),
+  ]);
+  return {
+    projects: (projects.data ?? []).map((r) => toProject(r as ProjectRow)),
+    resources: (resources.data ?? []).map((r) => toResource(r as ResourceRow)),
+  };
+}
+
+/** The page asked for, or the last one when there are fewer. */
+function pageOf(total: number, asked: number) {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(Math.max(1, asked), pages);
+  return { page, pages, total, from: (page - 1) * PAGE_SIZE, to: page * PAGE_SIZE - 1 };
+}
+
+/** All activity, newest first, of one project or every one. */
+export async function loadActivity(project: string | null, asked: number): Promise<PageOf<EventView> & { projects: Project[]; project: Project | null }> {
+  const supabase = await createClient();
+  const { projects, resources } = await projectIndex(supabase);
+  const picked = projects.find((p) => p.id === project) ?? null;
+  // An event reaches its project through its resource; see projectCards.
+  const own = resources.filter((r) => r.projectId === picked?.id).map((r) => r.id);
+  const mine = picked ? `project_id.eq.${picked.id}${own.length ? `,resource_id.in.(${own})` : ""}` : null;
+
+  const counting = supabase.from("events").select("id", { count: "exact", head: true });
+  const { count, error } = await (mine ? counting.or(mine) : counting);
+  if (error) throw new Error(`Could not count: ${error.message}`);
+  const { from, to, ...at } = pageOf(count ?? 0, asked);
+  const reading = supabase.from("events").select("*");
+  const { data } = await (mine ? reading.or(mine) : reading)
+    .order("occurred_at", { ascending: false }).order("id").range(from, to);
+
+  const rows = (data ?? []).map((r) => toStoredEvent(r as EventRow)).map((event) => {
+    const of = resources.find((r) => r.id === event.resourceId)?.projectId ?? event.projectId;
+    return { event, project: projects.find((p) => p.id === of) ?? null };
+  });
+  return { rows, ...at, projects, project: picked };
+}
+
+/** All runs, newest first, of one project or every one, and of one kind or both. */
+export async function loadRuns(project: string | null, kind: RunKind | null, asked: number): Promise<PageOf<RunView> & { projects: Project[]; project: Project | null; automationNames: Record<string, string> }> {
+  const supabase = await createClient();
+  const [{ projects, resources }, automations] = await Promise.all([
+    projectIndex(supabase), supabase.from("automations").select("id, name"),
+  ]);
+  const picked = projects.find((p) => p.id === project) ?? null;
+  const repos = resources.filter((r) => r.projectId === picked?.id && r.provider === "github").map((r) => `"${r.name}"`);
+  // An automation has no repo; its run carries the project itself.
+  const mine = picked ? `and(repo.is.null,project_id.eq.${picked.id})${repos.length ? `,repo.in.(${repos})` : ""}` : null;
+  const kinds = kind ? [kind] : ["agent_session", "automation"];
+
+  const counting = supabase.from("runs").select("id", { count: "exact", head: true }).in("kind", kinds);
+  const { count, error } = await (mine ? counting.or(mine) : counting);
+  if (error) throw new Error(`Could not count: ${error.message}`);
+  const { from, to, ...at } = pageOf(count ?? 0, asked);
+  const reading = supabase.from("runs").select("*").in("kind", kinds);
+  const { data } = await (mine ? reading.or(mine) : reading)
+    .order("started_at", { ascending: false }).order("id").range(from, to);
+
+  return {
+    rows: recentRuns((data ?? []).map((r) => toRun(r as RunRow)), resources, projects, PAGE_SIZE),
+    ...at, projects, project: picked,
+    automationNames: Object.fromEntries(((automations.data ?? []) as { id: string; name: string }[]).map((a) => [a.id, a.name])),
   };
 }
 

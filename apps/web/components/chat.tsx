@@ -177,7 +177,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
   const stoppable = live?.messageId ?? messages.find((m) => m.status === "streaming")?.id;
 
   return (
-    <div className="flex h-dvh min-h-0">
+    <div className="flex min-h-0 flex-1">
       <aside
         aria-label="Conversations"
         className={`${listOpen ? "flex" : "hidden"} w-full flex-none flex-col gap-3 border-r border-line bg-panel px-3 py-5 lg:flex lg:w-[260px]`}

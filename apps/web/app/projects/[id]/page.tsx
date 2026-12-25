@@ -4,13 +4,9 @@ import { readSession } from "@/lib/supabase/server.ts";
 import { loadProject, loadShell } from "@/lib/data.ts";
 import { shellProjects, engineStatus } from "@/lib/shell-props.ts";
 import { Shell } from "@/components/shell.tsx";
-import { FEED_SIZE, RUNS_LIMIT } from "@/lib/shapes.ts";
-import {
-  HealthDot, Panel, PROVIDER_LABEL, RunList, SeverityDot, clockWords, sinceWords,
-} from "@/components/bits.tsx";
+import { HealthDot, Panel, PROVIDER_LABEL, sinceWords } from "@/components/bits.tsx";
+import { ActivityCard, RunsCard } from "@/components/feeds.tsx";
 import type { RunView } from "@koliseum/core";
-
-const TIME_ZONE = "Asia/Manila";
 
 export default async function ProjectPage({ params }: PageProps<"/projects/[id]">) {
   const session = await readSession();
@@ -34,7 +30,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[id]"
     >
       <div className="flex min-h-screen flex-col gap-6 px-5 py-6 sm:px-8 sm:py-7">
       <div>
-        <Link href="/" className="text-[13px]">← Home</Link>
+        <Link href="/projects" className="text-[13px]">← Projects</Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <h1 className="m-0 text-[26px] font-bold tracking-[-0.01em]">{project.name}</h1>
           <HealthDot health={project.health} />
@@ -49,7 +45,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[id]"
         ) : null}
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_2fr]">
+      <div className="grid items-start gap-5 xl:grid-cols-[1fr_2fr]">
         <Panel title={`Resources · ${resources.length}`}>
           {resources.length === 0 ? (
             <p className="m-0 text-[13px] text-muted">Nothing grouped into this project yet.</p>
@@ -72,35 +68,10 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[id]"
           )}
         </Panel>
 
-        <Panel title={`Recent activity · last ${FEED_SIZE}`}>
-          {events.length === 0 ? (
-            <p className="m-0 text-[13px] text-muted">
-              No events recorded against this project&rsquo;s resources yet.
-            </p>
-          ) : (
-            <ul className="m-0 flex list-none flex-col p-0">
-              {events.map((e) => (
-                <li key={e.externalId} className="flex gap-3 border-b border-line py-2.5 last:border-b-0">
-                  <span className="w-[52px] flex-none font-mono text-[12px] text-faint">
-                    {clockWords(e.occurredAt, TIME_ZONE)}
-                  </span>
-                  <SeverityDot severity={e.severity} />
-                  <span className="min-w-0 text-[13px]">
-                    {e.url ? (
-                      <a href={e.url} target="_blank" rel="noreferrer">{e.title}</a>
-                    ) : e.title}
-                    <span className="ml-2 text-[11px] text-faint">{sinceWords(e.occurredAt, now)}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
+        <ActivityCard events={events} project={project.id} now={now.toISOString()} />
       </div>
 
-      <Panel title={`Agent runs · last ${RUNS_LIMIT}`}>
-        <RunList runs={runViews} now={now} showProject={false} />
-      </Panel>
+      <RunsCard runs={runViews} project={project.id} now={now.toISOString()} />
     </div>
     </Shell>
   );

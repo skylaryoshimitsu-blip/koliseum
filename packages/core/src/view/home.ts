@@ -27,11 +27,15 @@ export const EXPIRY_WARNING_DAYS = 14;
  * gone quiet enough to drop to the daily cadence can lag by up to a day.
  */
 export const OPEN_PR_WINDOW_HOURS = 25;
+/** Home shows the projects worked on in the last days; the rest are on their own page. */
+export const ACTIVE_DAYS = 7;
 
 export interface ProjectCard {
   project: Project;
   resourceCount: number;
   lastDeployAt: string | null;
+  /** The newest work seen in any of its resources. */
+  lastWorkAt: string | null;
   openPullRequests: number;
   /** True when the pull-request figure may lag, so the UI can say so. */
   pullRequestCountIsApproximate: boolean;
@@ -145,6 +149,11 @@ export function projectCards(
         project,
         resourceCount: own.length,
         lastDeployAt,
+        lastWorkAt: own.reduce<string | null>(
+          (newest, { lastActivityAt: seen }) =>
+            seen !== null && (newest === null || Date.parse(seen) > Date.parse(newest)) ? seen : newest,
+          null,
+        ),
         openPullRequests: prNumbers.size,
         pullRequestCountIsApproximate: anyQuietSource,
       };
@@ -153,6 +162,16 @@ export function projectCards(
       if (a.project.pinned !== b.project.pinned) return a.project.pinned ? -1 : 1;
       return a.project.name.localeCompare(b.project.name);
     });
+}
+
+/** Failing projects first, then the ones worked on lately, newest work first. */
+export function activeProjects(cards: ProjectCard[], now: Date): ProjectCard[] {
+  const since = now.getTime() - ACTIVE_DAYS * DAY_MS;
+  const worked = (c: ProjectCard) => (c.lastWorkAt === null ? 0 : Date.parse(c.lastWorkAt));
+  const failing = (c: ProjectCard) => c.project.health === "failing";
+  return cards
+    .filter((c) => failing(c) || worked(c) >= since)
+    .sort((a, b) => Number(failing(b)) - Number(failing(a)) || worked(b) - worked(a));
 }
 
 export function connectionFlags(
