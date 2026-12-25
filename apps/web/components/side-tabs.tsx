@@ -37,7 +37,7 @@ export function SideTab({ title, count = 0, note, popUp, children }: {
       {/* Its text runs downwards, so px is the space above and below. */}
       <button
         type="button" onClick={() => box.current?.showModal()}
-        className="rounded-l-[10px] border border-r-0 border-line-strong bg-card-raised px-3.5 py-1 text-[12px] whitespace-nowrap text-muted hover:text-ink [writing-mode:vertical-rl]"
+        className="rounded-l-[10px] border border-r-0 border-blood bg-card-raised px-3.5 py-1 text-[12px] whitespace-nowrap text-muted hover:text-ink [writing-mode:vertical-rl]"
       >
         {title}{count > 0 ? ` (${count})` : ""}
       </button>

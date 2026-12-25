@@ -6,9 +6,9 @@
  */
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { ChatCardRow, ChatSpecRow, TaskAgentRow } from "@koliseum/core";
+import { useRefresh } from "./refresh.tsx";
 import { AgentWork, startEffect, TaskAgent } from "./agent-work.tsx";
 import { RUN_STATUS_LABEL, RunStatusDot } from "./bits.tsx";
 import { confirmChatAction, dismissChatAction, type ActionResult } from "@/app/actions.ts";
@@ -21,7 +21,7 @@ export function ChatCard({ card, spec, task }: {
   spec: ChatSpecRow | undefined;
   task: TaskAgentRow | undefined;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const run = (action: (id: string) => Promise<ActionResult>) => {
@@ -29,7 +29,7 @@ export function ChatCard({ card, spec, task }: {
     start(async () => {
       const result = await action(card.id);
       if (!result.ok) setError(result.error ?? "That did not go through. Try again.");
-      router.refresh();
+      refresh();
     });
   };
   const { heading, effect, done } = words(card, spec, task);
@@ -81,7 +81,7 @@ export function ChatCard({ card, spec, task }: {
 
 /** How the run went, once it has finished. The chat looks again until then. */
 function RunResult({ card: { run_status: status, run_summary: summary } }: { card: ChatCardRow }) {
-  if (!status) return <>Started. <Link href="/automations">See the result on Automations</Link></>;
+  if (!status) return <>Started. <Link href="/settings/automations">See the result in Settings, Automations</Link></>;
   return (
     <span role="status" className="flex gap-2 text-[13px]">
       <RunStatusDot status={status} />

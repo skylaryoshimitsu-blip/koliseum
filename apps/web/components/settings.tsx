@@ -10,6 +10,7 @@ import { saveSettings, showChatModel, switchDiscord, type ActionResult } from "@
 import { MfaFlow } from "@/app/mfa/mfa-flow.tsx";
 import { createClient } from "@/lib/supabase/client.ts";
 import { removeOldAuthenticators } from "@/lib/supabase/authenticators.ts";
+import { SettingsTabs } from "./settings-tabs.tsx";
 import { FIELD, Panel, PROVIDER_LABEL, QUIET, sinceWords, SOLID } from "./bits.tsx";
 
 export function Settings({ data, connections, authenticators, now }: {
@@ -17,7 +18,7 @@ export function Settings({ data, connections, authenticators, now }: {
 }) {
   return (
     <div className="flex min-h-screen max-w-[860px] flex-col gap-5 px-5 py-6 sm:px-8 sm:py-7">
-      <h1 className="m-0 text-[26px] font-bold tracking-[-0.01em]">Settings</h1>
+      <SettingsTabs page="/settings" />
       <Panel title="Chat">{data.chat ? <Chat chat={data.chat} /> : <Unread />}</Panel>
       <Panel title="Your name">{data.name === null ? <Unread /> : <Name name={data.name} />}</Panel>
       <Panel title="Discord">{data.discordOff === null ? <Unread /> : <Discord off={data.discordOff} />}</Panel>

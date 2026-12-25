@@ -3,10 +3,10 @@
 /** What can be done with a chat besides talking: file it, brief it, hand it on. */
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import type { ChatSpecRow, ConversationRow, MessageRow, TaskAgentRow } from "@koliseum/core";
 import { organiseChat, sendAsSpec, setChatContext, type ActionResult } from "@/app/actions.ts";
+import { useRefresh } from "./refresh.tsx";
 import { TaskAgent } from "./agent-work.tsx";
 import type { ShellProject } from "./shell.tsx";
 import { clockWords } from "./bits.tsx";
@@ -16,7 +16,7 @@ const LINK = "border-0 bg-transparent p-0 text-[12px] text-accent hover:text-acc
 
 /** The linked project, tags and project context of a saved chat. */
 export function ChatDetails({ chat, projects }: { chat: ConversationRow; projects: ShellProject[] }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [project, showProject] = useOptimistic(chat.project_id);
@@ -28,7 +28,7 @@ export function ChatDetails({ chat, projects }: { chat: ConversationRow; project
       optimistic?.();
       const result = await action();
       if (!result.ok) setError(result.error ?? "That could not be saved. Try again.");
-      router.refresh();
+      refresh();
     });
   };
 
@@ -153,7 +153,7 @@ export function SpecAction({ message, spec, task, chatTitle }: {
 }
 
 function SpecDialog({ message, chatTitle, onClose }: { message: MessageRow; chatTitle: string; onClose: () => void }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -177,7 +177,7 @@ function SpecDialog({ message, chatTitle, onClose }: { message: MessageRow; chat
             const result = await sendAsSpec(message.id, String(form.get("title")), String(form.get("spec")));
             if (!result.ok) return setError(result.error ?? "That could not be sent. Try again.");
             onClose();
-            router.refresh();
+            refresh();
           });
         }}
       >

@@ -85,7 +85,7 @@ export function Spend({ spend, cap, at }: { spend: AiSpend | null; cap: number |
     };
   }, [open]);
 
-  const frame = "flex w-full flex-wrap items-center gap-x-2 rounded-[10px] border border-line-strong bg-card px-3.5 py-2.5 text-[13px] sm:w-auto";
+  const frame = "flex w-full flex-wrap items-center gap-x-2 rounded-[10px] border border-blood bg-card px-3.5 py-2.5 text-[13px] sm:w-auto";
   if (!spend) return <p className={`${frame} m-0 text-muted`}>AI spend: could not read it</p>;
   const month = at.toLocaleDateString("en-GB", { month: "long", timeZone: TIME_ZONE });
   const chat = spend.chat.reduce((sum, m) => sum + m.usd, 0);

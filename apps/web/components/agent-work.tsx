@@ -3,9 +3,9 @@
 /** Starting an agent on an approved spec, and how it is doing. Shared by Home and Chat. */
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { AgentProgress, AgentState, RunStatus, TaskAgentRow } from "@koliseum/core";
+import { useRefresh } from "./refresh.tsx";
 import { RunStatusDot } from "./bits.tsx";
 import { startAgent, stopAgent, type ActionResult } from "@/app/actions.ts";
 
@@ -66,7 +66,7 @@ export const startEffect = (repo: string | null, client: boolean) =>
 
 /** Under an approved spec: the button that starts an agent on it, then the agent. */
 export function TaskAgent({ task, onItsPage = false }: { task: TaskAgentRow; onItsPage?: boolean }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const { agent_progress: progress, agent_repo: repo, task_status: status } = task;
@@ -76,7 +76,7 @@ export function TaskAgent({ task, onItsPage = false }: { task: TaskAgentRow; onI
     start(async () => {
       const result = await doIt();
       if (!result.ok) setError(result.error ?? "That did not go through. Try again.");
-      router.refresh();
+      refresh();
     });
   };
   // With a pull request there, the way on is Ask for changes, not starting over.
@@ -121,13 +121,13 @@ const WORKING_MS = 20_000;
 
 /** Looks again while an agent is on its way or working. */
 export function useAgentRecheck(progress: (AgentProgress | "stopping" | null)[]) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const every = progress.includes("starting") ? STARTING_MS
     : progress.includes("stopping") ? STOPPING_MS
     : progress.some((p) => p === "started" || p === "running") ? WORKING_MS : null;
   useEffect(() => {
     if (!every) return;
-    const timer = setInterval(() => router.refresh(), every);
+    const timer = setInterval(() => refresh(), every);
     return () => clearInterval(timer);
-  }, [every, router]);
+  }, [every, refresh]);
 }

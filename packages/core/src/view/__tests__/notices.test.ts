@@ -11,12 +11,12 @@ describe("reportTitle", () => {
 
 describe("readWorkReport", () => {
   it("gives back the sections the report was written from", () => {
-    const body = "Mon to Tue (Manila time)\n\n**What was done**\n• One: https://x.y/1\n• • Two\n\n**Time**\n• Hands-on (Golden): 0h 05m";
+    const body = "Mon to Tue (Manila time)\n\n**What was done**\n• One: https://x.y/1\n• • Two\n\n**Time**\n• Hands-on (Tahj): 0h 05m";
     expect(readWorkReport({ summary: "Shop: 0 PRs, 1 commit", body })).toEqual({
       title: "Work Report: Shop", subtitle: "Mon to Tue (Manila time)",
       sections: [
         { heading: "What was done", items: ["One: https://x.y/1", "• Two"] },
-        { heading: "Time", items: ["Hands-on (Golden): 0h 05m"] },
+        { heading: "Time", items: ["Hands-on (Tahj): 0h 05m"] },
       ],
     });
   });

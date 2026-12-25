@@ -135,7 +135,7 @@ function timeSpent(runs: Run[], mixed: boolean, forClient: boolean): string[] {
     return known.length > 0 ? duration(Math.max(...known)) : "not measured";
   };
   return [
-    `Hands-on (Golden): ${longest(runs.map((r) => r.handsOnSeconds))}`,
+    `Hands-on (Tahj): ${longest(runs.map((r) => r.handsOnSeconds))}`,
     `Agent run time: ${longest(runs.map((r) => r.agentSeconds))}`,
     ...(mixed ? ["Both cover the whole session, client work included"] : []),
   ];

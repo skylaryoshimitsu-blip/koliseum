@@ -18,7 +18,7 @@ export default async function HomePage() {
       projects={shellProjects(data.projects)}
       engine={engineStatus(data.connections, data.syncStates, now)}
     >
-      <Home data={data} now={now.toISOString()} email={session.email} signedInAt={session.signedInAt} />
+      <Home data={data} now={now.toISOString()} signedInAt={session.signedInAt} />
     </Shell>
   );
 }
