@@ -99,7 +99,8 @@ async function execute(
   }
 
   const probation = onProbation(automation, now);
-  if (status === "failed" || probation || automation.notify !== "home") {
+  const wanted = status === "failed" || probation || automation.notify !== "home";
+  if (wanted && await sentToDiscord(store, status === "failed" ? "alerts" : action?.kind ?? "alerts")) {
     const sent = await notifier.send({
       target: { channel: status === "failed" ? "logs" : action?.channel ?? "logs" },
       severity: status === "failed" ? "critical" : "info",
@@ -119,6 +120,12 @@ async function execute(
     status, summary: result.summary, output: result.output ?? null,
   });
   return `${automation.name}: ${status}: ${result.summary}`;
+}
+
+/** Whether the owner wants this kind of message in Discord. Yes when that can't be read. */
+async function sentToDiscord(store: Store, kind: AutomationAction["kind"]): Promise<boolean> {
+  const off = await store.getSettings().then((s) => s["discord_off"], () => null);
+  return !(Array.isArray(off) && off.includes(kind));
 }
 
 function messageOf(error: unknown): string {

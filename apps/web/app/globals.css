@@ -123,3 +123,25 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .side-box { transition: none; }
 }
+
+/* An on/off switch drawn over a checkbox. */
+.switch {
+  appearance: none;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--color-line-strong);
+  cursor: pointer;
+}
+.switch::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 2px;
+  border-radius: 8px;
+  background: var(--color-ink);
+}
+.switch:checked { background: var(--color-good); }
+.switch:checked::before { margin-left: 18px; }

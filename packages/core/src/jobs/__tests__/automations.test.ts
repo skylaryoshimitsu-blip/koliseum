@@ -31,7 +31,7 @@ function setup(over: Partial<Automation> = {}, run?: AutomationAction["run"]) {
     store, now: NOW,
     notifier: { send: async (n: Notification) => { sent.push(n); return reply; } },
     actions: {
-      say: { description: "", channel: "reports" as const, run: run ?? (async () => ({ summary: "hi" })) },
+      say: { description: "", channel: "reports" as const, kind: "reports" as const, run: run ?? (async () => ({ summary: "hi" })) },
     },
   };
   return { store, sent, input, discordDown: () => { reply = { delivered: false, externalId: null, error: "Discord answered 500" }; } };
@@ -137,6 +137,25 @@ describe("runAutomations", () => {
     down.discordDown();
     await runAutomations(down.input);
     expect(down.store.runs[0]).toMatchObject({ status: "failed", summary: "hi · Discord post failed: Discord answered 500" });
+  });
+
+  it("leaves Discord out when its switch is off, and only then", async () => {
+    const { store, sent, input } = setup({ notify: "both", probationUntil: null });
+    store.settings = { discord_off: ["reports"] };
+    await runAutomations(input);
+    expect(sent).toEqual([]);
+    expect(store.runs[0]).toMatchObject({ status: "succeeded", summary: "hi" });
+
+    // A failure is a problem, not a report, so its own switch counts.
+    const failing = setup({ notify: "both" }, async () => { throw new Error("no"); });
+    failing.store.settings = { discord_off: ["reports"] };
+    await runAutomations(failing.input);
+    expect(failing.sent).toHaveLength(1);
+
+    const unread = setup({ notify: "both" });
+    unread.store.getSettings = async () => { throw new Error("down"); };
+    await runAutomations(unread.input);
+    expect(unread.sent).toHaveLength(1);
   });
 
   it("carries out a requested run even when switched off, but never a finished one", async () => {

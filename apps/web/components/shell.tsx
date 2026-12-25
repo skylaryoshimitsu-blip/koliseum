@@ -76,6 +76,8 @@ export function Shell({
           <NavLink href="/inbox" label="Inbox" active={pathname === "/inbox"} />
           <NavLink href="/agents" label="Agents" active={pathname === "/agents"} />
           <NavLink href="/automations" label="Automations" active={pathname === "/automations"} />
+          <NavLink href="/reports" label="Reports" active={pathname === "/reports"} />
+          <NavLink href="/log" label="Log" active={pathname === "/log"} />
           <NavLink href="/settings" label="Settings" active={pathname === "/settings"} />
 
           {projects.length > 0 ? (

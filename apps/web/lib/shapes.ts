@@ -7,7 +7,7 @@
  */
 
 import type {
-  AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState, ScheduledAgent, TaskAgentRow, TodayTask,
+  AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, NoticeKind, Project, Resource, Run, StoredEvent, SyncState, ScheduledAgent, TaskAgentRow, TodayTask,
 } from "@koliseum/core";
 
 /** How many events and runs a card shows at a time, and their own pages. */
@@ -150,4 +150,6 @@ export interface SettingsData {
   /** Null when it could not be read, so the form never saves over it. */
   chat: { capUsd: number; spentUsd: number; defaultModel: string; models: ChatModelRow[]; providers: ModelProviderRow[] } | null;
   name: string | null;
+  /** The kinds of message that are not sent to Discord. */
+  discordOff: NoticeKind[] | null;
 }

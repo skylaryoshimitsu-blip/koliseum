@@ -7,6 +7,7 @@
  */
 
 import { revalidatePath } from "next/cache";
+import type { NoticeKind } from "@koliseum/core";
 import { createClient } from "@/lib/supabase/server.ts";
 
 export async function decideApproval(
@@ -230,6 +231,23 @@ export async function saveSettings(change: { cap?: number; model?: string; name?
   const { error } = await supabase.rpc("save_settings", change);
   if (error) return { ok: false, error: error.message };
   revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** Asks for the approval that starts the fix of a failed deploy. */
+export async function askForFix(task: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("ask_for_fix", { task });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function switchDiscord(kind: NoticeKind, send: boolean): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("switch_discord", { kind, send });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/settings");
   return { ok: true };
 }
 

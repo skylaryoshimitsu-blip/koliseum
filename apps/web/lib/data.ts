@@ -7,12 +7,12 @@
  */
 
 import {
-  automationViews, manilaDayStart, NEW_WARNING_DAYS, recentRuns, toApproval, toAutomation, toConnection, toDatabaseWarning, toProject, toResource, toRun, toStoredEvent, toSyncState,
+  automationViews, manilaDayStart, NEW_WARNING_DAYS, readWorkReport, recentRuns, reportPdf, reportTitle, toApproval, toAutomation, toConnection, toDatabaseWarning, toProject, toResource, toRun, toStoredEvent, toSyncState,
   type AgentRow, type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type DatabaseWarningRow, type ProjectRow,
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
   type RunView, type ScheduledAgent,
-  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type TaskAgentRow,
+  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type NoticeKind, type NoticeRow, type ReportRow, type TaskAgentRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import {
@@ -253,6 +253,58 @@ export async function loadRuns(project: string | null, kind: RunKind | null, ask
   };
 }
 
+/** Every report, newest first, of one project or all of them. */
+export async function loadReports(project: string | null, asked: number): Promise<PageOf<ReportRow> & { projects: Project[]; project: Project | null }> {
+  const supabase = await createClient();
+  const { projects } = await projectIndex(supabase);
+  const picked = projects.find((p) => p.id === project) ?? null;
+  const counting = supabase.from("reports").select("id", { count: "exact", head: true });
+  const { count, error } = await (picked ? counting.contains("project_ids", [picked.id]) : counting);
+  if (error) throw new Error(`Could not count: ${error.message}`);
+  const { from, to, ...at } = pageOf(count ?? 0, asked);
+  const reading = supabase.from("reports").select("*");
+  const { data } = await (picked ? reading.contains("project_ids", [picked.id]) : reading)
+    .order("at", { ascending: false }).order("id").range(from, to);
+  return { rows: (data ?? []) as ReportRow[], ...at, projects, project: picked };
+}
+
+/** A report's PDF, or null when it has none. */
+export async function loadReportPdf(id: string): Promise<{ name: string; bytes: Uint8Array } | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.from("reports").select("*").eq("id", id).eq("has_pdf", true).maybeSingle();
+  if (!data) return null;
+  const report = data as ReportRow;
+  const day = new Date(report.at).toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+  const name = `${reportTitle(report).toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${day}.pdf`;
+  if (report.kind === "work.report") {
+    const { title, subtitle, sections } = readWorkReport(report);
+    return { name, bytes: await reportPdf(title, subtitle, sections) };
+  }
+  const { data: notice } = await supabase.from("notices").select("pdf").eq("id", id).maybeSingle();
+  return notice?.pdf ? { name, bytes: Buffer.from(String(notice.pdf), "base64") } : null;
+}
+
+/** What sessions posted, newest first. Reports have their own page. */
+export async function loadLog(project: string | null, asked: number): Promise<PageOf<NoticeRow & { project: string | null }> & { projects: Project[]; project: Project | null }> {
+  const supabase = await createClient();
+  const { projects, resources } = await projectIndex(supabase);
+  const picked = projects.find((p) => p.id === project) ?? null;
+  const repos = resources.filter((r) => r.provider === "github");
+  const mine = repos.filter((r) => r.projectId === picked?.id).map((r) => r.name);
+  const counting = supabase.from("notices").select("id", { count: "exact", head: true }).neq("kind", "reports");
+  const { count, error } = await (picked ? counting.in("repo", mine) : counting);
+  if (error) throw new Error(`Could not count: ${error.message}`);
+  const { from, to, ...at } = pageOf(count ?? 0, asked);
+  const reading = supabase.from("notices").select("id, kind, repo, body, at").neq("kind", "reports");
+  const { data } = await (picked ? reading.in("repo", mine) : reading)
+    .order("at", { ascending: false }).order("id").range(from, to);
+  const named = (repo: string | null) => {
+    const id = repos.find((r) => r.name === repo)?.projectId;
+    return projects.find((p) => p.id === id)?.name ?? repo?.split("/").at(-1) ?? null;
+  };
+  return { rows: ((data ?? []) as NoticeRow[]).map((n) => ({ ...n, project: named(n.repo) })), ...at, projects, project: picked };
+}
+
 /** Whether Koliseum made a database for this task's project. */
 export async function hasDatabase(approval: string): Promise<boolean> {
   const supabase = await createClient();
@@ -311,7 +363,7 @@ export async function loadAgents(): Promise<AgentsData> {
 export async function loadSettings(): Promise<SettingsData> {
   const supabase = await createClient();
   const [settings, models, providers, spend] = await Promise.all([
-    supabase.from("settings").select("key,value").in("key", ["chat_monthly_cap_usd", "chat_default_model", "owner_name"]),
+    supabase.from("settings").select("key,value").in("key", ["chat_monthly_cap_usd", "chat_default_model", "owner_name", "discord_off"]),
     supabase.from("chat_models").select("*").order("sort"),
     supabase.from("model_providers").select("*").order("created_at").order("id"),
     supabase.from("chat_spend").select("month_usd").maybeSingle(),
@@ -328,6 +380,7 @@ export async function loadSettings(): Promise<SettingsData> {
       providers: providers.data as ModelProviderRow[],
     } : null,
     name: settings.data ? String(values["owner_name"] ?? "") : null,
+    discordOff: settings.data ? (values["discord_off"] ?? []) as NoticeKind[] : null,
   };
 }
 

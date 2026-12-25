@@ -1297,26 +1297,31 @@ var AUTOMATION_ACTIONS = {
   "engine.check": {
     description: "Connections syncing and projects failing",
     channel: "logs",
+    kind: "alerts",
     run: engineCheck
   },
   "work.report": {
     description: "What a session did, its PRs and time, with a PDF",
     channel: "reports",
+    kind: "reports",
     run: workReport
   },
   "morning.brief": {
     description: "What needs you, deploys, open PRs and sessions in progress",
     channel: "logs",
+    kind: "reports",
     run: morningBrief
   },
   "database.check": {
     description: "New and cleared security and performance warnings",
     channel: "logs",
+    kind: "alerts",
     run: databaseCheck
   },
   "deploy.triage": {
     description: "Why a deploy failed, with a Start fix button",
     channel: "logs",
+    kind: "alerts",
     run: deployTriage
   }
 };
@@ -1419,7 +1424,8 @@ async function execute({ store, notifier, now, secret = () => void 0, actions = 
     result = { summary: `Failed: ${messageOf(error)}` };
   }
   const probation = onProbation(automation, now);
-  if (status === "failed" || probation || automation.notify !== "home") {
+  const wanted = status === "failed" || probation || automation.notify !== "home";
+  if (wanted && await sentToDiscord(store, status === "failed" ? "alerts" : action?.kind ?? "alerts")) {
     const sent = await notifier.send({
       target: { channel: status === "failed" ? "logs" : action?.channel ?? "logs" },
       severity: status === "failed" ? "critical" : "info",
@@ -1440,6 +1446,10 @@ async function execute({ store, notifier, now, secret = () => void 0, actions = 
     output: result.output ?? null
   });
   return `${automation.name}: ${status}: ${result.summary}`;
+}
+async function sentToDiscord(store, kind) {
+  const off = await store.getSettings().then((s) => s["discord_off"], () => null);
+  return !(Array.isArray(off) && off.includes(kind));
 }
 function messageOf(error) {
   return error instanceof Error ? error.message : String(error);

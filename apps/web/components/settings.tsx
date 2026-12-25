@@ -4,9 +4,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { connectionFlags, type Connection } from "@koliseum/core";
+import { connectionFlags, NOTICE_KINDS, type Connection, type NoticeKind } from "@koliseum/core";
 import type { SettingsData } from "@/lib/shapes.ts";
-import { saveSettings, showChatModel, type ActionResult } from "@/app/actions.ts";
+import { saveSettings, showChatModel, switchDiscord, type ActionResult } from "@/app/actions.ts";
 import { MfaFlow } from "@/app/mfa/mfa-flow.tsx";
 import { createClient } from "@/lib/supabase/client.ts";
 import { removeOldAuthenticators } from "@/lib/supabase/authenticators.ts";
@@ -20,6 +20,7 @@ export function Settings({ data, connections, authenticators, now }: {
       <h1 className="m-0 text-[26px] font-bold tracking-[-0.01em]">Settings</h1>
       <Panel title="Chat">{data.chat ? <Chat chat={data.chat} /> : <Unread />}</Panel>
       <Panel title="Your name">{data.name === null ? <Unread /> : <Name name={data.name} />}</Panel>
+      <Panel title="Discord">{data.discordOff === null ? <Unread /> : <Discord off={data.discordOff} />}</Panel>
       <Connections connections={connections} at={new Date(now)} />
       <Authenticator count={authenticators} />
     </div>
@@ -129,6 +130,34 @@ function Name({ name: saved }: { name: string }) {
         {words}
       </div>
     </form>
+  );
+}
+
+function Discord({ off }: { off: NoticeKind[] }) {
+  const { busy, change, words } = useChange();
+  return (
+    <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
+      <legend className="sr-only">Sent to Discord</legend>
+      <div className="mb-1 flex flex-wrap items-center gap-3">
+        <p className="m-0 text-[13px] text-muted">
+          What gets sent to Discord. All of it stays in Koliseum either way.
+        </p>
+        {words}
+      </div>
+      {NOTICE_KINDS.map(({ kind, label, about }) => (
+        <label key={kind} className="flex items-start gap-3 border-t border-line py-2.5 text-[13px] first-of-type:border-t-0">
+          <input
+            type="checkbox" role="switch" aria-label={label} checked={!off.includes(kind)}
+            onChange={(e) => { const send = e.target.checked; change(() => switchDiscord(kind, send)); }} className="switch mt-0.5"
+          />
+          <span className="min-w-0">
+            {label}
+            <span className="block text-[12px] text-muted">{about}</span>
+          </span>
+        </label>
+      ))}
+      <p className="mt-1 mb-0 text-[12px] text-faint">Messages to a client&rsquo;s team channel are not affected.</p>
+    </fieldset>
   );
 }
 

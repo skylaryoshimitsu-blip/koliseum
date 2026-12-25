@@ -39,6 +39,8 @@ export interface AutomationAction {
   description: string;
   /** The Discord channel its output goes to. */
   channel: "logs" | "reports";
+  /** Which switch in Settings covers it. */
+  kind: "reports" | "alerts";
   run(context: ActionContext): Promise<ActionResult>;
 }
 
@@ -46,26 +48,31 @@ export const AUTOMATION_ACTIONS: Record<string, AutomationAction> = {
   "engine.check": {
     description: "Connections syncing and projects failing",
     channel: "logs",
+    kind: "alerts",
     run: engineCheck,
   },
   "work.report": {
     description: "What a session did, its PRs and time, with a PDF",
     channel: "reports",
+    kind: "reports",
     run: workReport,
   },
   "morning.brief": {
     description: "What needs you, deploys, open PRs and sessions in progress",
     channel: "logs",
+    kind: "reports",
     run: morningBrief,
   },
   "database.check": {
     description: "New and cleared security and performance warnings",
     channel: "logs",
+    kind: "alerts",
     run: databaseCheck,
   },
   "deploy.triage": {
     description: "Why a deploy failed, with a Start fix button",
     channel: "logs",
+    kind: "alerts",
     run: deployTriage,
   },
 };
