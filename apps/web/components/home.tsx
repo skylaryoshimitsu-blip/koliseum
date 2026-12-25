@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  ACTIVE_DAYS, activeProjects, briefSections, connectionFlags, freshness, newWarnings, projectCards, recentRuns, search,
+  ACTIVE_DAYS, activeProjects, connectionFlags, freshness, newWarnings, projectCards, recentRuns, search,
   unassignedByProvider, STALE_AFTER_MINUTES,
   type TaskAgentRow, type WarningGroup,
 } from "@koliseum/core";
@@ -22,6 +22,7 @@ import { progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
 import { approveAgentJob, decideApproval } from "@/app/actions.ts";
 import { EventList, Panel, PROVIDER_LABEL, sinceWords } from "./bits.tsx";
 import { ActivityCard, RunsCard } from "./feeds.tsx";
+import { MorningBrief } from "./morning-brief.tsx";
 import { ProjectCards } from "./projects.tsx";
 import { Lessons } from "./lessons.tsx";
 import { Spend, Today } from "./today-spend.tsx";
@@ -29,11 +30,12 @@ import { UnassignedTray } from "./unassigned-tray.tsx";
 
 const TIME_ZONE = "Asia/Manila";
 
-export function Home({ data, now, email }: {
+export function Home({ data, now, email, signedInAt }: {
   data: HomeData;
   now: string;
   /** Shown by the sign-out control so it is clear which account is in use. */
   email: string | null;
+  signedInAt: string | null;
 }) {
   const router = useRouter();
   const at = useMemo(() => new Date(now), [now]);
@@ -98,13 +100,14 @@ export function Home({ data, now, email }: {
         onQuery={setQuery}
         fresh={fresh}
         email={email}
+        spend={<Spend spend={data.spend} cap={Number(data.settings["chat_monthly_cap_usd"]) || null} at={at} />}
       />
 
       {hits ? (
         <SearchResults hits={hits} at={at} onClear={() => setQuery("")} />
       ) : (
         <>
-          <div id="waiting" className="scroll-mt-4"><WaitingOnYou approvals={data.approvals} agents={data.agents} at={at} /></div>
+          <div id="waiting" className="scroll-mt-4"><WaitingOnYou approvals={data.approvals} agents={data.agents} alerts={alerts} at={at} /></div>
           {broken.length > 0 ? (
             <Panel title="Connections" tone="warn">
               <p className="m-0 text-[13px]">
@@ -112,14 +115,9 @@ export function Home({ data, now, email }: {
               </p>
             </Panel>
           ) : null}
-          {alerts.length > 0 ? <NewWarnings alerts={alerts} at={at} /> : null}
-          {data.brief ? <MorningBrief brief={data.brief} at={at} /> : null}
           <Lessons changed={data.events.find((e) => e.type.startsWith("pull_request."))?.id ?? null} />
 
-          <div className="grid items-start gap-5 lg:grid-cols-2">
-            <Today schedule={data.schedule} tasks={data.tasks} at={at} />
-            <Spend spend={data.spend} cap={Number(data.settings["chat_monthly_cap_usd"]) || null} at={at} />
-          </div>
+          <Today schedule={data.schedule} tasks={data.tasks} at={at} />
 
           {groups.length > 0 ? (
             <UnassignedTray
@@ -148,23 +146,23 @@ export function Home({ data, now, email }: {
             {cards.length > active.length ? <p className="mt-3 mb-0 text-[13px]"><Link href="/projects">All {cards.length} projects</Link></p> : null}
           </section>
 
-          <div className="grid items-start gap-5 xl:grid-cols-2">
-            <ActivityCard events={data.events} now={now} />
-            <RunsCard runs={runs} automationNames={data.automationNames} now={now} />
-          </div>
+          <ActivityCard events={data.events} now={now} />
+          <RunsCard runs={runs} automationNames={data.automationNames} now={now} />
         </>
       )}
+      {data.brief ? <MorningBrief brief={data.brief} signedInAt={signedInAt} at={at} /> : null}
     </div>
   );
 }
 
-function Header({ displayName, at, query, onQuery, fresh, email }: {
+function Header({ displayName, at, query, onQuery, fresh, email, spend }: {
   displayName: string | null;
   at: Date;
   query: string;
   onQuery: (v: string) => void;
   fresh: ReturnType<typeof freshness>;
   email: string | null;
+  spend: React.ReactNode;
 }) {
   const date = at.toLocaleDateString("en-GB", {
     weekday: "long", day: "numeric", month: "long", timeZone: TIME_ZONE,
@@ -185,7 +183,8 @@ function Header({ displayName, at, query, onQuery, fresh, email }: {
           {fresh.stale ? ` · older than ${STALE_AFTER_MINUTES} minutes` : ""}
         </p>
       </div>
-      <div className="flex w-full items-center gap-2.5 sm:w-auto">
+      <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto sm:justify-end">
+        {spend}
         <label htmlFor="q" className="sr-only">
           Search projects, resources and activity
         </label>
@@ -195,7 +194,7 @@ function Header({ displayName, at, query, onQuery, fresh, email }: {
           value={query}
           onChange={(e) => onQuery(e.target.value)}
           placeholder="Search projects, resources, activity…"
-          className="w-full rounded-[10px] border border-line-strong bg-card px-3.5 py-2.5 text-[13px] text-ink sm:w-[300px]"
+          className="min-w-0 flex-1 rounded-[10px] border border-line-strong bg-card px-3.5 py-2.5 text-[13px] text-ink sm:w-[260px] sm:flex-none"
         />
         <SignOut email={email} />
       </div>
@@ -227,7 +226,9 @@ const GATE_LABEL: Record<ApprovalView["approval"]["gateType"], string> = {
   prod_sql: "Prod SQL",
 };
 
-function WaitingOnYou({ approvals, agents, at }: { approvals: ApprovalView[]; agents: TaskAgentRow[]; at: Date }) {
+function WaitingOnYou({ approvals, agents, alerts, at }: {
+  approvals: ApprovalView[]; agents: TaskAgentRow[]; alerts: WarningGroup[]; at: Date;
+}) {
   return (
     <Panel
       title="Waiting on you"
@@ -257,6 +258,7 @@ function WaitingOnYou({ approvals, agents, at }: { approvals: ApprovalView[]; ag
           ))}
         </ul>
       )}
+      {alerts.length > 0 ? <NewWarnings alerts={alerts} at={at} /> : null}
     </Panel>
   );
 }
@@ -316,7 +318,8 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
 
 function NewWarnings({ alerts, at }: { alerts: WarningGroup[]; at: Date }) {
   return (
-    <Panel title="New database warnings" tone="warn">
+    <div className="mt-4 border-t border-line pt-3">
+      <h3 className="m-0 mb-2 text-[13px] font-semibold text-warn">New database warnings</h3>
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px]">
         {alerts.map((a) => (
           <li key={a.url + a.title} className="flex flex-wrap items-baseline gap-x-2">
@@ -329,33 +332,7 @@ function NewWarnings({ alerts, at }: { alerts: WarningGroup[]; at: Date }) {
           </li>
         ))}
       </ul>
-    </Panel>
-  );
-}
-
-function MorningBrief({ brief, at }: { brief: NonNullable<HomeData["brief"]>; at: Date }) {
-  return (
-    <Panel
-      title="Morning brief"
-      action={<span className="text-[12px] text-faint">{sinceWords(brief.at, at)}</span>}
-    >
-      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-        {briefSections(brief.output).map(({ heading, items }) => (
-          <div key={heading} className="min-w-0">
-            <h3 className="m-0 mb-1 text-[12px] font-medium text-faint">{heading}</h3>
-            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
-              {items.map((parts, i) => (
-                <li key={i} className="break-words">
-                  {parts.map(({ text, url }, j) => url
-                    ? <a key={j} href={url} target="_blank" rel="noreferrer">{text}</a>
-                    : <span key={j}>{text}</span>)}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
-    </Panel>
+    </div>
   );
 }
 
