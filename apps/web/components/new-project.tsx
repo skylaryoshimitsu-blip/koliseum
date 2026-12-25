@@ -59,7 +59,7 @@ export function NewProject({ unfinished }: { unfinished: UnfinishedProject | nul
               {plan.repoMade ? "Already made: the private GitHub repo " : "A private GitHub repo: "}
               <span className="font-medium [overflow-wrap:anywhere]">{plan.repo}</span>
             </li>
-            <li>A Vercel project connected to it: <span className="font-medium">{plan.repo.split("/")[1]}</span>. It goes live at a free vercel.app address once the first version is merged.</li>
+            <li>A Vercel project connected to it: <span className="font-medium">{plan.repo.split("/")[1]}</span>. Its free vercel.app address stays empty until you merge the first version.</li>
             <li>The project <span className="font-medium">{plan.name}</span> in Koliseum, which agents may work on</li>
           </ul>
           <p className="mt-3 mb-0 text-[13px] text-muted">

@@ -88,6 +88,8 @@ tests without touching the network or really waiting out a rate limit.
 | Vercel | GET | `/v13/deployments/{id}` |
 | Vercel | GET | `/v9/projects/{id}/env` (variable **names** only) |
 | Vercel | GET | `/v9/projects/{name}` (`new-project` only, to see whether a name is free) |
+| Vercel | GET | `/v7/deployments?projectId={id}&limit=1` (`new-project` only) |
+| Vercel | **POST** | `/v13/deployments` (`new-project` only: a new project's empty first deploy) |
 | Vercel | **POST** | `/v11/projects` (`new-project` only, on Golden's confirm) |
 | Supabase | GET | `/v1/projects` |
 | Supabase | GET | `/v1/projects/{ref}/advisors/security` |
@@ -346,10 +348,13 @@ Approve and create then has the `new-project` function make a private GitHub rep
 `GITHUB_TOKEN_CREATE` and a Vercel project connected to it with `VERCEL_TOKEN_OWN`.
 `begin_new_project` wants the owner with the second factor, so no agent can make one.
 
-Each attempt is a row in `new_projects`. **Both are looked for before they are made**, so
+Each attempt is a row in `new_projects`. **Everything is looked for before it is made**, so
 Try again carries on after a failure and makes nothing twice. A repo or site that is not
 this attempt's own is left alone. When both exist, `settle_new_project` adds the project,
 puts its repo on `agent_repos`, and leaves its first version on Home as a spec to approve.
+
+Vercel makes a project's **first deploy the live one**, even from a pull request's branch. So
+the empty repo is deployed right away, and an agent's work stays a preview until it is merged.
 
 `GITHUB_TOKEN_CREATE` has one permission, Repository creation, so it cannot change code.
 

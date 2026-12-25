@@ -149,6 +149,7 @@ async function find(url, token, deps, extraHeaders = {}) {
   }
 }
 var findRepo = (slug, deps) => find(`${API}/repos/${REPO_OWNER}/${slug}`, deps.githubToken, deps, HEADERS);
+var deployed = async (site, deps) => (await new HttpClient({ token: deps.vercelToken, fetch: deps.fetch }).getJson(`${VERCEL}/v7/deployments?projectId=${site}&limit=1`, deps.signal)).deployments.length > 0;
 var findSite = (slug, deps) => find(`${VERCEL}/v9/projects/${slug}`, deps.vercelToken, deps);
 async function takenBy(slug, deps) {
   const [repo, site] = await Promise.all([findRepo(slug, deps), findSite(slug, deps)]);
@@ -168,6 +169,10 @@ async function post(url, token, body, deps, headers = {}) {
   } catch {
     return { status: 0, body: null };
   }
+}
+function vercelSaid(body) {
+  const said = body?.error?.message;
+  return said ? `Vercel said: ${said.slice(0, 300)}` : "Vercel did not confirm it. Try again.";
 }
 var lookAgain = (look) => look.catch(() => null);
 async function createProject(slug, since, deps) {
@@ -200,12 +205,24 @@ async function createProject(slug, since, deps) {
   if (!site) {
     const made = await post(`${VERCEL}/v11/projects`, deps.vercelToken, { name: slug, gitRepository: { type: "github", repo: full } }, deps);
     site = made.status === 200 || made.status === 201 ? made.body : await lookAgain(findSite(slug, deps));
-    if (!site) {
-      const said = made.body?.error?.message;
-      return { githubId, error: "The repo is made, but not the Vercel project. " + (said ? `Vercel said: ${said.slice(0, 300)}` : "Vercel did not confirm it. Try again.") };
-    }
+    if (!site) return { githubId, error: `The repo is made, but not the Vercel project. ${vercelSaid(made.body)}` };
   }
   if (!linked(site)) return { githubId, error: `The repo is made. The Vercel project called ${slug} is not connected to it, so it was left alone.` };
+  try {
+    if (await deployed(site.id, deps)) return { githubId, vercelId: site.id };
+  } catch {
+    return { githubId, error: "The repo and the Vercel project are made. Vercel could not be read, so the first deploy is not. Try again." };
+  }
+  const first = await post(`${VERCEL}/v13/deployments`, deps.vercelToken, {
+    name: slug,
+    project: site.id,
+    target: "production",
+    projectSettings: { framework: null },
+    gitSource: { type: "github", repoId: repo.id, ref: repo.default_branch }
+  }, deps);
+  if (first.status !== 200 && !await deployed(site.id, deps).catch(() => false)) {
+    return { githubId, error: `The repo and the Vercel project are made, but not the first deploy. ${vercelSaid(first.body)}` };
+  }
   return { githubId, vercelId: site.id };
 }
 
