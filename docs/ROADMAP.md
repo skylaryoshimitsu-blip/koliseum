@@ -100,9 +100,23 @@ with one repair: Vercel refused the first try at making the database. The cause 
 
 ## Phase 7: Communication and prospecting inbox
 
-**Status: in progress.** Step 1, LinkedIn replies, is built. Next: reading email, then
-sending email replies.
+**Status: moved to Zenyra Pipeline, after Koliseum is fully set up.** Step 1, LinkedIn
+replies, is live in Koliseum's Inbox and stays there until the move. Nothing more of
+this phase is built in Koliseum.
 
-One inbox for email, Discord and prospect threads, linked to Zenyra Pipeline leads.
-Agents draft replies. Email can send itself only for categories Golden turns on.
-LinkedIn is drafts only; Golden sends them.
+Koliseum is for running projects. Answering people is Pipeline's job: it already has
+the leads, the replies waiting and Draft DM. Plan the move then, and wait for
+Golden's OK.
+
+1. LinkedIn replies: "Answer their message" in the Draft DM window. Paste their words,
+   get two answers, copy, tap Sent. The writing and logging already run in Pipeline
+   (`api/_lib/inbox-route.js` there). Drafts only; Golden sends them.
+2. Reading email: sorted, matched to leads, with replies drafted. Only the owner's
+   Pipeline sign-in may see it, because that mailbox also gets bills and alerts.
+3. Sending email replies, each only after Golden's tap.
+4. Koliseum: remove the Inbox page. Home shows how many prospects are waiting, linking
+   to Pipeline.
+
+- Check first: how well Pipeline works on a phone.
+- Exit test: from the phone, Golden answers and logs one real LinkedIn reply, and
+  answers one real email.
