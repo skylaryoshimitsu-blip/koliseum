@@ -23,7 +23,7 @@ export default async function ChatPage({ params, searchParams }: PageProps<"/cha
       projects={shellProjects(shell.projects)}
       engine={engineStatus(shell.connections, shell.syncStates, now)}
     >
-      <Chat key={id ?? "new"} data={data} projects={shellProjects(shell.projects)} now={now.toISOString()} />
+      <Chat key={id ?? "new"} data={data} projects={shellProjects(shell.projects, data.conversation?.project_id)} now={now.toISOString()} />
     </Shell>
   );
 }

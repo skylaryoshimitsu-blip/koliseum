@@ -164,6 +164,15 @@ export function projectCards(
     });
 }
 
+/** What came from no hidden project, by the project it names or its resource is in. */
+export function eventsShown(events: StoredEvent[], resources: Resource[], projects: Project[]): StoredEvent[] {
+  const hidden = new Set(projects.filter((p) => p.hidden).map((p) => p.id));
+  if (hidden.size === 0) return events;
+  const away = new Set(resources.filter((r) => r.projectId !== null && hidden.has(r.projectId)).map((r) => r.id));
+  return events.filter((e) =>
+    !(e.projectId !== null && hidden.has(e.projectId)) && !(e.resourceId !== null && away.has(e.resourceId)));
+}
+
 /** Failing projects first, then the ones worked on lately, newest work first. */
 export function activeProjects(cards: ProjectCard[], now: Date): ProjectCard[] {
   const since = now.getTime() - ACTIVE_DAYS * DAY_MS;

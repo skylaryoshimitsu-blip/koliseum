@@ -92,6 +92,8 @@ export interface Project {
   health: Health;
   healthReason: string | null;
   pinned: boolean;
+  /** Left off Home, the Projects page and the menus. Only the web app looks at it. */
+  hidden?: boolean;
 }
 
 /** How a run ended, that it is still going, or that it went quiet ("stale"). */

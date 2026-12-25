@@ -6,6 +6,7 @@ import { shellProjects, engineStatus } from "@/lib/shell-props.ts";
 import { Shell } from "@/components/shell.tsx";
 import { HealthDot, Panel, PROVIDER_LABEL, sinceWords } from "@/components/bits.tsx";
 import { ActivityCard, RunsCard } from "@/components/feeds.tsx";
+import { ProjectControls } from "@/components/project-controls.tsx";
 import type { RunView } from "@koliseum/core";
 
 export default async function ProjectPage({ params }: PageProps<"/projects/[id]">) {
@@ -39,6 +40,8 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[id]"
               {project.clientName}
             </span>
           ) : null}
+          {project.hidden ? <span className="rounded-[6px] border border-line px-2 py-0.5 text-[12px] text-muted">Hidden</span> : null}
+          <div className="sm:ml-auto"><ProjectControls id={project.id} name={project.name} hidden={project.hidden ?? false} leave /></div>
         </div>
         {project.healthReason ? (
           <p className="mt-1.5 mb-0 text-[13px] text-muted">{project.healthReason}</p>

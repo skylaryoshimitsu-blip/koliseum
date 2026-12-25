@@ -93,6 +93,21 @@ export async function deleteChatProject(project: string): Promise<ActionResult> 
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
+/** Leaves a project off Home, the Projects page and the menus, or puts it back. */
+export async function setProjectHidden(project: string, hidden: boolean): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("projects").update({ hidden }).eq("id", project).select("id");
+  if (error) return { ok: false, error: error.message };
+  return data.length > 0 ? { ok: true } : { ok: false, error: "That project no longer exists." };
+}
+
+/** Deletes a project from Koliseum only. */
+export async function deleteProject(project: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("delete_project", { project });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
 /** Adds the project's context to a chat, takes a fresh copy, or removes it. */
 export async function setChatContext(chat: string, include: boolean): Promise<ActionResult> {
   const supabase = await createClient();
