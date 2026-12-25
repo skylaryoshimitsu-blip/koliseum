@@ -7,7 +7,7 @@
  */
 
 import type {
-  AgentRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState, TaskAgentRow,
+  AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState, TaskAgentRow,
 } from "@koliseum/core";
 
 /** How many events the feed shows. */
@@ -79,6 +79,8 @@ export interface AgentsData {
   agents: AgentView[];
   /** The projects an agent can work on. */
   projects: { id: string; name: string; repo: string }[];
+  /** What it can run with, besides the standard one. */
+  setups: AgentSetupRow[];
 }
 
 export interface ProjectDetail {

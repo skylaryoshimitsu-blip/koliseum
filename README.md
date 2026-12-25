@@ -348,6 +348,15 @@ a due agent's next job on Home as a pending spec and starts nothing. "Approve an
 unanswered, not started or still being worked on, that turn is skipped, and so are the
 turns it misses while paused.
 
+**Runs with** gives an agent its own model and accounts. Those belong to the scheduled task a
+session starts from, so each combination is a scheduled task of its own, called a setup
+(`agent_setups`). The Agents screen shows how to make one. Its address and token are the
+function secrets `AGENT_SETUP_<KEY>_FIRE_URL` and `AGENT_SETUP_<KEY>_TOKEN`. `claim_agent_start`
+says which setup a start is for, also when changes are asked for on an agent's pull request.
+**One setup never stands in for another**: without its secrets, nothing starts. A setup in use
+cannot be removed. Every setup has the same saved instructions (`agent/instructions.ts`), so a
+change to them has to be pasted into each scheduled task.
+
 ### New projects
 
 **New project** on Home takes a name and what it should do, and shows what will be made.

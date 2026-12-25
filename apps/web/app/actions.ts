@@ -128,9 +128,26 @@ export async function requestChanges(approvalId: string, url: string, changes: s
 /** Makes an agent, or changes the one given. */
 export async function saveAgent(
   agentId: string | null, name: string, job: string, project: string, day: number | null, hour: number | null,
+  setup: string | null,
 ): Promise<ActionResult> {
   const supabase = await createClient();
-  const { error } = await supabase.rpc("save_agent", { name, job, project, agent: agentId, day, hour });
+  const { error } = await supabase.rpc("save_agent", { name, job, project, agent: agentId, day, hour, setup });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/agents");
+  return { ok: true };
+}
+
+export async function addAgentSetup(name: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("add_agent_setup", { name });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/agents");
+  return { ok: true };
+}
+
+export async function removeAgentSetup(setup: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("remove_agent_setup", { setup });
   if (error) return { ok: false, error: error.message };
   revalidatePath("/agents");
   return { ok: true };

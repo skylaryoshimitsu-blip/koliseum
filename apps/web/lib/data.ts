@@ -182,9 +182,10 @@ export async function loadAutomations(now: Date): Promise<AutomationsData> {
 /** Every agent with its latest job, and the projects a new one can have. */
 export async function loadAgents(): Promise<AgentsData> {
   const supabase = await createClient();
-  const [agents, projects] = await Promise.all([
+  const [agents, projects, setups] = await Promise.all([
     supabase.from("agent_list").select("*").order("created_at"),
     supabase.rpc("agent_projects"),
+    supabase.from("agent_setups").select("id, name, key").order("created_at"),
   ]);
   const rows = (agents.data ?? []) as AgentRow[];
   const ids = rows.flatMap((r) => r.last_approval_id ?? []);
@@ -193,6 +194,7 @@ export async function loadAgents(): Promise<AgentsData> {
   return {
     agents: rows.map((r) => ({ ...r, last: jobs.find((j) => j.approval_id === r.last_approval_id) ?? null })),
     projects: (projects.data ?? []) as AgentsData["projects"],
+    setups: (setups.data ?? []) as AgentsData["setups"],
   };
 }
 
