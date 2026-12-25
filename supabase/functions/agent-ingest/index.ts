@@ -14,6 +14,9 @@
  * And it answers "stop_status": whether the owner pressed Stop on a session that
  * Koliseum started. agent-kit asks after each action, and stops when told to.
  *
+ * And it keeps what a session posts to Discord (action "notice"), and answers
+ * whether the owner wants that kind of message in Discord as well.
+ *
  * Authentication: this function does its own, so it is deployed with verify_jwt
  * off. The caller presents x-ingest-secret, compared inside the database against
  * a value held in Vault (public.agent_ingest_secret_matches). The secret is
@@ -23,7 +26,7 @@
  * small, validated shape; it never runs caller-supplied SQL.
  */
 
-type Action = "open" | "update" | "close" | "gate" | "gate_status" | "stop_status";
+type Action = "open" | "update" | "close" | "gate" | "gate_status" | "stop_status" | "notice";
 const ACTIONS: ReadonlySet<string> = new Set([
   "open",
   "update",
@@ -31,6 +34,7 @@ const ACTIONS: ReadonlySet<string> = new Set([
   "gate",
   "gate_status",
   "stop_status",
+  "notice",
 ]);
 const STATUSES: ReadonlySet<string> = new Set([
   "running",
@@ -38,6 +42,17 @@ const STATUSES: ReadonlySet<string> = new Set([
   "failed",
   "cancelled",
 ]);
+const NOTICE_KINDS: ReadonlySet<string> = new Set([
+  "approvals",
+  "agents",
+  "alerts",
+  "reports",
+  "lessons",
+  "log",
+]);
+const NOTICE_LENGTH = 20_000;
+/** About 3 MB of PDF. */
+const PDF_LENGTH = 4_000_000;
 const GATE_TYPES: ReadonlySet<string> = new Set(["spec", "prod_merge", "prod_sql"]);
 
 function json(status: number, body: unknown): Response {
@@ -91,6 +106,63 @@ function restHeaders(serviceKey: string, prefer?: string): HeadersInit {
   return h;
 }
 
+/** Keep one message. A failure is only logged: its sender can still post it to Discord. */
+async function keepNotice(
+  url: string,
+  serviceKey: string,
+  notice: { kind: string; repo: string | null; body: string; pdf?: string },
+): Promise<boolean> {
+  try {
+    const response = await fetch(`${url}/rest/v1/notices`, {
+      method: "POST",
+      headers: restHeaders(serviceKey, "return=minimal"),
+      body: JSON.stringify(notice),
+    });
+    if (!response.ok) console.log(`agent-ingest: notice failed ${response.status}`);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the owner wants this kind of message in Discord. Yes when it can't be read. */
+async function wantedInDiscord(url: string, serviceKey: string, kind: string): Promise<boolean> {
+  try {
+    const found = await fetch(`${url}/rest/v1/settings?key=eq.discord_off&select=value`, {
+      headers: restHeaders(serviceKey),
+    });
+    const off = found.ok ? ((await found.json()) as Array<{ value: unknown }>)[0]?.value : null;
+    return !(Array.isArray(off) && off.includes(kind));
+  } catch {
+    return true;
+  }
+}
+
+async function takeNotice(
+  url: string,
+  serviceKey: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const kind = String(body["kind"] ?? "");
+  const text = typeof body["body"] === "string" ? body["body"].trim() : "";
+  if (!NOTICE_KINDS.has(kind) || text.length === 0) {
+    return json(400, { ok: false, error: "a known kind and a body are required" });
+  }
+  const repo = String(body["repo"] ?? "").trim();
+  const pdf = body["pdf"];
+  const [kept, discord] = await Promise.all([
+    keepNotice(url, serviceKey, {
+      kind,
+      repo: repo ? (await knownRepo(url, serviceKey, repo)).name : null,
+      body: text.slice(0, NOTICE_LENGTH),
+      ...(typeof pdf === "string" && pdf.length <= PDF_LENGTH && /^[A-Za-z0-9+/]+=*$/.test(pdf) ? { pdf } : {}),
+    }),
+    wantedInDiscord(url, serviceKey, kind),
+  ]);
+  // One that couldn't be kept is always worth posting.
+  return json(200, { ok: kept, action: "notice", discord: discord || !kept });
+}
+
 /**
  * Create an approval gate. It attaches to the most recent still-running run for
  * the repo (the session that is asking), or stands alone if none is open. The
@@ -113,8 +185,9 @@ async function createGate(
 
   // Find the run to attach to: newest running run for this repo.
   let runId: string | null = null;
+  let name: string | null = null;
   if (repo.length > 0) {
-    const { name } = await knownRepo(url, serviceKey, repo);
+    ({ name } = await knownRepo(url, serviceKey, repo));
     const q = new URLSearchParams({
       repo: `eq.${name}`,
       status: "eq.running",
@@ -150,7 +223,15 @@ async function createGate(
   const rows = (await inserted.json()) as Array<{ id: string }>;
   const id = rows[0]?.id ?? null;
   console.log(`agent-ingest: gate ${gateType} "${title}" -> approval ${id} (run ${runId ?? "none"})`);
-  return json(200, { ok: true, action: "gate", approval_id: id, run_id: runId });
+  const [discord] = await Promise.all([
+    wantedInDiscord(url, serviceKey, "approvals"),
+    keepNotice(url, serviceKey, {
+      kind: "approvals",
+      repo: name,
+      body: `🚦 **Gate: ${gateType}**\n${title}${row["detail"] ? `\n${row["detail"]}` : ""}`.slice(0, NOTICE_LENGTH),
+    }),
+  ]);
+  return json(200, { ok: true, action: "gate", approval_id: id, run_id: runId, discord });
 }
 
 /** Read an approval's decision, so the agent can learn what the owner chose. */
@@ -298,7 +379,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!ACTIONS.has(action)) {
     return json(400, {
       ok: false,
-      error: "action must be open, update, close, gate, gate_status or stop_status",
+      error: "action must be open, update, close, gate, gate_status, stop_status or notice",
     });
   }
 
@@ -307,6 +388,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (action === "gate") return await createGate(url, serviceKey, body);
   if (action === "gate_status") return await readGateStatus(url, serviceKey, body);
   if (action === "stop_status") return await readStopStatus(url, serviceKey, body);
+  if (action === "notice") return await takeNotice(url, serviceKey, body);
 
   const sessionId = String(body["session_id"] ?? "").trim();
   let repo = String(body["repo"] ?? "").trim();

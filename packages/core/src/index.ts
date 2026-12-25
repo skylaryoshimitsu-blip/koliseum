@@ -9,6 +9,7 @@ export * from "./view/automations.ts";
 export * from "./view/brief.ts";
 export * from "./view/warnings.ts";
 export * from "./view/today.ts";
+export * from "./view/notices.ts";
 export * from "./chat/index.ts";
 export type { MergeResult, PullView, TaskPull } from "./agent/pull-request.ts";
 export type { NewProjectPlan, NewProjectResult } from "./agent/new-project.ts";

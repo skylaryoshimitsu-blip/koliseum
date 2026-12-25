@@ -16,6 +16,7 @@ export { runAutomations, runRequested, onProbation } from "./automations/run-aut
 export type { RunAutomationsInput } from "./automations/run-automations.ts";
 export { AUTOMATION_ACTIONS } from "./automations/actions.ts";
 export type { AutomationAction } from "./automations/actions.ts";
+export { reportPdf } from "./automations/report-pdf.ts";
 
 export { receiveWebhook } from "./receive-webhook.ts";
 export type { ReceiveWebhookInput, ReceiveWebhookResult } from "./receive-webhook.ts";
