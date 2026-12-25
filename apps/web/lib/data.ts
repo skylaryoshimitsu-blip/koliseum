@@ -192,7 +192,7 @@ export async function loadAgents(): Promise<AgentsData> {
 /** The new project that stopped halfway, if there is one. */
 export async function loadUnfinishedProject(): Promise<UnfinishedProject | null> {
   const supabase = await createClient();
-  const { data } = await supabase.from("new_projects").select("name, kind, about, error")
+  const { data } = await supabase.from("new_projects").select("name, kind, about, with_database, error")
     .in("state", ["creating", "stopped"]).order("tried_at", { ascending: false }).limit(1);
   return (data?.[0] ?? null) as UnfinishedProject | null;
 }

@@ -174,8 +174,82 @@ function vercelSaid(body) {
   const said = body?.error?.message;
   return said ? `Vercel said: ${said.slice(0, 300)}` : "Vercel did not confirm it. Try again.";
 }
+var REGION = "sin1";
+var FREE_DATABASES = 2;
+var read = (path, deps) => new HttpClient({ token: deps.vercelToken, fetch: deps.fetch }).getJson(VERCEL + path, deps.signal);
+var databases = async (deps) => (await read("/v1/storage/stores", deps)).stores.filter((s) => s.product?.slug === "supabase");
+async function installation(deps) {
+  const list = await read(
+    "/v1/integrations/configurations?view=account&installationType=marketplace&integrationIdOrSlug=supabase",
+    deps
+  );
+  return list.find((c) => c.slug === "supabase" && !c.deletedAt)?.id ?? null;
+}
+var madeAfter = (store, since) => store.createdAt >= Date.parse(since) - 6e4;
+async function noDatabase(slug, since, deps) {
+  const [all, installed] = await Promise.all([databases(deps), installation(deps)]);
+  const same = all.find((s) => s.name === slug);
+  if (same) return since && madeAfter(same, since) ? null : `You already have a database called ${slug}. Pick another name.`;
+  if (!installed) return "Supabase is not installed in your Vercel account, so no database can be made.";
+  const without = "Untick Add a database to create the project without one.";
+  if (all.filter((s) => s.billingPlan?.id === "free" && s.status === "available").length >= FREE_DATABASES) {
+    return `There is no room for another free database: ${FREE_DATABASES} are active already. ${without}`;
+  }
+  const { plans } = await read(
+    `/v1/integrations/integration/supabase/products/supabase/plans?integrationConfigurationId=${installed}`,
+    deps
+  );
+  const free = plans.find((p) => p.id === "free");
+  if (free && !free.disabled) return null;
+  return `Vercel does not offer a free database now${free?.disabledReason ? `: ${free.disabledReason.slice(0, 200)}` : "."} ${without}`;
+}
+async function makeDatabase(slug, since, site, deps) {
+  const before = "The repo and the Vercel project are made";
+  const look = async () => (await databases(deps)).find((s) => s.name === slug) ?? null;
+  const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  let store, installed;
+  try {
+    [store, installed] = await Promise.all([look(), installation(deps)]);
+  } catch {
+    return { error: `${before}. Vercel could not be read, so the database is not. Try again.` };
+  }
+  if (!installed) return { error: `${before}, but not the database: Supabase is not installed in your Vercel account.` };
+  if (!store) {
+    const made = await post(`${VERCEL}/v1/storage/stores/integration/direct`, deps.vercelToken, {
+      name: slug,
+      integrationConfigurationId: installed,
+      integrationProductIdOrSlug: "supabase",
+      billingPlanId: "free",
+      metadata: { region: REGION }
+    }, deps);
+    store = await lookAgain(look());
+    if (!store && made.status !== 200) return { error: `${before}, but not the database. ${vercelSaid(made.body)}` };
+  }
+  if (store && !madeAfter(store, since)) return { error: `${before}. There is another database called ${slug}, so it was left alone.` };
+  for (let i = 0; i < 20 && !(store?.status === "available" && store.externalResourceId); i++) {
+    if (store?.status === "error") return { error: `${before}, but Supabase could not set up the database. Look at it in Vercel, under Storage.` };
+    await sleep(3e3);
+    store = await lookAgain(look()) ?? store;
+  }
+  if (store?.status !== "available" || !store.externalResourceId) {
+    return { databaseId: store?.externalResourceId ?? void 0, error: `${before}. The database is still being set up. Try again in a minute.` };
+  }
+  const databaseId = store.externalResourceId;
+  const connected = (s) => Boolean(s?.projectsMetadata?.some((p) => p.projectId === site));
+  if (!connected(store)) {
+    const joined = await post(`${VERCEL}/v1/integrations/installations/${installed}/resources/${store.id}/connections`, deps.vercelToken, {
+      projectId: site,
+      envVarEnvironments: ["production", "preview"],
+      makeEnvVarsSensitive: true
+    }, deps);
+    if (joined.status !== 201 && !connected(await lookAgain(look()))) {
+      return { databaseId, error: `${before}, and so is the database, but it is not connected yet. ${vercelSaid(joined.body)}` };
+    }
+  }
+  return { databaseId };
+}
 var lookAgain = (look) => look.catch(() => null);
-async function createProject(slug, since, deps) {
+async function createProject(slug, since, withDatabase, deps) {
   const full = `${REPO_OWNER}/${slug}`;
   const ours = (r) => r.private && r.full_name === full && Date.parse(r.created_at) >= Date.parse(since) - 6e4;
   let repo;
@@ -208,10 +282,12 @@ async function createProject(slug, since, deps) {
     if (!site) return { githubId, error: `The repo is made, but not the Vercel project. ${vercelSaid(made.body)}` };
   }
   if (!linked(site)) return { githubId, error: `The repo is made. The Vercel project called ${slug} is not connected to it, so it was left alone.` };
+  const { databaseId, error } = withDatabase ? await makeDatabase(slug, since, site.id, deps) : {};
+  if (error) return { githubId, databaseId, error };
   try {
-    if (await deployed(site.id, deps)) return { githubId, vercelId: site.id };
+    if (await deployed(site.id, deps)) return { githubId, vercelId: site.id, databaseId };
   } catch {
-    return { githubId, error: "The repo and the Vercel project are made. Vercel could not be read, so the first deploy is not. Try again." };
+    return { githubId, databaseId, error: "The repo and the Vercel project are made. Vercel could not be read, so the first deploy is not. Try again." };
   }
   const first = await post(`${VERCEL}/v13/deployments`, deps.vercelToken, {
     name: slug,
@@ -221,9 +297,9 @@ async function createProject(slug, since, deps) {
     gitSource: { type: "github", repoId: repo.id, ref: repo.default_branch }
   }, deps);
   if (first.status !== 200 && !await deployed(site.id, deps).catch(() => false)) {
-    return { githubId, error: `The repo and the Vercel project are made, but not the first deploy. ${vercelSaid(first.body)}` };
+    return { githubId, databaseId, error: `The repo and the Vercel project are made, but not the first deploy. ${vercelSaid(first.body)}` };
   }
-  return { githubId, vercelId: site.id };
+  return { githubId, vercelId: site.id, databaseId };
 }
 
 // src/new-project.ts
@@ -256,7 +332,7 @@ Deno.serve(async (req) => {
   const createToken = Deno.env.get("GITHUB_TOKEN_CREATE")?.trim();
   if (!githubToken || !vercelToken) return refuse(503, "GITHUB_TOKEN_OWN or VERCEL_TOKEN_OWN is not set.");
   if (!createToken) return refuse(503, "GITHUB_TOKEN_CREATE is not set, so nothing can be made from here.");
-  const deps = { githubToken, vercelToken, signal: AbortSignal.timeout(6e4) };
+  const deps = { githubToken, vercelToken, signal: AbortSignal.timeout(12e4) };
   const rpc = (fn, args, key, as) => fetch(`${url}/rest/v1/rpc/${fn}`, {
     method: "POST",
     headers: { apikey: key, authorization: as, "content-type": "application/json" },
@@ -272,27 +348,29 @@ Deno.serve(async (req) => {
   const checked = await rpc("check_new_project", { name, repo }, anonKey, authorization);
   if (!checked.ok) return await notAllowed("check_new_project", checked);
   const [earlier] = await checked.json();
-  if (!earlier) {
+  const database = body?.database === true || Boolean(earlier?.database_id);
+  if (!earlier || database && !earlier.database_id) {
     try {
-      const taken = await takenBy(slug, deps);
-      if (taken) return refuse(409, taken);
+      const problem = (earlier ? null : await takenBy(slug, deps)) ?? (database ? await noDatabase(slug, earlier?.created_at ?? null, deps) : null);
+      if (problem) return refuse(409, problem);
     } catch (error2) {
       console.log(`new-project: checking the name: ${error2 instanceof Error ? error2.message : "failed"}`);
       return refuse(502, "GitHub or Vercel could not be read, so nothing was made. Try again.");
     }
   }
-  if (body?.confirm !== true) return json(200, { name, repo, repoMade: earlier?.repo_made ?? false });
-  const begun = await rpc("begin_new_project", { name, kind, about, repo }, anonKey, authorization);
+  if (body?.confirm !== true) return json(200, { name, repo, repoMade: earlier?.repo_made ?? false, database });
+  const begun = await rpc("begin_new_project", { name, kind, about, repo, with_database: database }, anonKey, authorization);
   if (!begun.ok) return await notAllowed("begin_new_project", begun);
   const row = await begun.json();
-  const { githubId, vercelId, error } = await createProject(slug, row.created_at, { ...deps, createToken });
-  console.log(`new-project: ${row.id} repo ${githubId ? "made" : "not made"}, site ${vercelId ? "made" : "not made"}`);
+  const { githubId, vercelId, databaseId, error } = await createProject(slug, row.created_at, database, { ...deps, createToken });
+  console.log(`new-project: ${row.id} repo ${githubId ? "made" : "not made"}, site ${vercelId ? "made" : "not made"}, database ${databaseId ? "made" : database ? "not made" : "not wanted"}`);
   for (let attempt = 1; attempt <= 3; attempt++) {
     const saved = await rpc("settle_new_project", {
       made: row.id,
       github_id: githubId ?? null,
       vercel_id: vercelId ?? null,
-      error: error ?? null
+      error: error ?? null,
+      database_id: databaseId ?? null
     }, serviceKey, `Bearer ${serviceKey}`).catch(() => null);
     if (saved?.ok) {
       const done = await saved.json();
@@ -303,7 +381,7 @@ Deno.serve(async (req) => {
   return json(200, {
     state: "stopped",
     repoMade: Boolean(githubId),
-    error: error ?? "Both were made, but Koliseum could not save them. Wait three minutes and try again: nothing is made twice."
+    error: error ?? "Everything was made, but Koliseum could not save them. Wait three minutes and try again: nothing is made twice."
   });
 });
 var refuse = (status, error) => json(status, { error });

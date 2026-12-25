@@ -66,11 +66,12 @@ export interface AgentView extends AgentRow {
   last: TaskAgentRow | null;
 }
 
-/** A new project whose repo and site are not both made. */
+/** A new project that is not completely made. */
 export interface UnfinishedProject {
   name: string;
   kind: "zenyra" | "personal";
   about: string;
+  with_database: boolean;
   error: string | null;
 }
 

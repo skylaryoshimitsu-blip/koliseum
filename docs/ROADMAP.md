@@ -86,7 +86,8 @@ Merging stays with Golden, and agents cannot change databases or settings.
 
 ## Phase 6.5: New projects, and agents with their own model or accounts
 
-**Status: not started.**
+**Status: in progress.** New projects are live. Next: their databases, applying database
+changes from Koliseum, then agents with their own model or accounts.
 
 - Building a whole new project: its GitHub repo, Vercel project and Supabase project.
   Golden approves each new project before anything is created.
