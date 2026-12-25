@@ -86,13 +86,17 @@ Merging stays with Golden, and agents cannot change databases or settings.
 
 ## Phase 6.5: New projects, and agents with their own model or accounts
 
-**Status: built, exit test left to do.** New projects, their databases, applying database
-changes from Koliseum, and agents with their own model or accounts are live.
+**Status: live.** New projects, their databases, applying database changes from Koliseum,
+and agents with their own model or accounts. The exit test passed on December 25, 2026,
+with one repair: Vercel refused the first try at making the database. The cause is fixed.
 
 - Building a whole new project: its GitHub repo, Vercel project and Supabase project.
   Golden approves each new project before anything is created.
 - A different AI model or different accounts for one agent. Each combination is its own
   scheduled task, which Golden sets up once in Claude Code when an agent needs it.
+
+- Exit test: a new app goes from an idea to a live address with its own database,
+  without Golden opening GitHub, Vercel or Supabase.
 
 ## Phase 7: Communication and prospecting inbox
 
