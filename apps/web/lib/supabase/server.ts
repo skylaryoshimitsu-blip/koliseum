@@ -36,6 +36,7 @@ export type AssuranceLevel = "aal1" | "aal2" | null;
 export interface SessionState {
   email: string | null;
   userId: string | null;
+  signedInAt: string | null;
   currentLevel: AssuranceLevel;
   nextLevel: AssuranceLevel;
   /** True when a second factor is enrolled and this session has not used it. */
@@ -56,7 +57,7 @@ export async function readSession(): Promise<SessionState> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) {
     return {
-      email: null, userId: null, currentLevel: null, nextLevel: null,
+      email: null, userId: null, signedInAt: null, currentLevel: null, nextLevel: null,
       needsSecondFactor: false, needsEnrolment: false, authenticators: 0,
     };
   }
@@ -69,6 +70,7 @@ export async function readSession(): Promise<SessionState> {
   return {
     email: user.email ?? null,
     userId: user.id,
+    signedInAt: user.last_sign_in_at ?? null,
     currentLevel: (aal?.currentLevel ?? null) as AssuranceLevel,
     nextLevel: (aal?.nextLevel ?? null) as AssuranceLevel,
     needsSecondFactor:

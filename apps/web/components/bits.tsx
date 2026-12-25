@@ -221,11 +221,11 @@ export function EventList({ events, now }: { events: { event: StoredEvent; proje
       {events.map(({ event: e, project }) => (
         <li key={e.externalId} className="flex gap-3 border-b border-line py-2.5 text-[13px] last:border-b-0">
           <SeverityDot severity={e.severity} />
-          <span className="min-w-0">
-            <span className="block [overflow-wrap:anywhere]">
+          <span className="min-w-0 flex-1 gap-4 sm:flex sm:items-baseline">
+            <span className="block min-w-0 flex-1 [overflow-wrap:anywhere]">
               {e.url ? <a href={e.url} target="_blank" rel="noreferrer" className="text-ink">{e.title}</a> : e.title}
             </span>
-            <span className="text-[11px] text-faint">
+            <span className="flex-none text-[11px] text-faint">
               {stampWords(e.occurredAt, now)} · {sinceWords(e.occurredAt, now)}
               {project ? <> · <Link href={`/projects/${project.id}`}>{project.name}</Link></> : null}
             </span>

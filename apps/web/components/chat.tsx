@@ -22,6 +22,7 @@ import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/env.ts";
 import { progressOf, useAgentRecheck } from "./agent-work.tsx";
 import { ChatCard } from "./chat-card.tsx";
 import { DraftFiles, prepareFile, SentFiles, uploadFile, type DraftFile, type ShownFile } from "./chat-files.tsx";
+import { useFolds } from "./folds.tsx";
 import { ChatList } from "./chat-list.tsx";
 import { ChatDetails, NewChatDetails, SpecAction } from "./chat-tools.tsx";
 import { chatHref, dollars, modelLabel } from "./chat-words.ts";
@@ -57,6 +58,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
+  const { folds, fold } = useFolds();
   // A new chat starts in the project the list is showing, until another is picked.
   const [picked, setPicked] = useState<{ project: string | null } | null>(null);
   const [withContext, setWithContext] = useState(false);
@@ -180,7 +182,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
     <div className="flex min-h-0 flex-1">
       <aside
         aria-label="Conversations"
-        className={`${listOpen ? "flex" : "hidden"} w-full flex-none flex-col gap-3 border-r border-line bg-panel px-3 py-5 lg:flex lg:w-[260px]`}
+        className={`${listOpen ? "flex" : "hidden"} w-full flex-none flex-col gap-3 border-r border-line bg-panel px-3 py-5 lg:w-[280px] ${folds.chats ? "lg:hidden" : "lg:flex"}`}
       >
         <ChatList
           rows={conversations}
@@ -190,6 +192,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
           openId={conversation?.id ?? null}
           now={now}
           onOpen={() => setListOpen(false)}
+          onHide={() => { setListOpen(false); fold("chats", true); }}
         />
       </aside>
 
@@ -200,8 +203,8 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
         <header className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
           <button
             type="button"
-            onClick={() => setListOpen(true)}
-            className="rounded-[8px] border border-line-strong bg-card px-2.5 py-1.5 text-[12px] text-ink lg:hidden"
+            onClick={() => { setListOpen(true); fold("chats", false); }}
+            className={`rounded-[8px] border border-line-strong bg-card px-2.5 py-1.5 text-[12px] text-ink ${folds.chats ? "" : "lg:hidden"}`}
           >
             All chats
           </button>
