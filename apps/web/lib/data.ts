@@ -7,10 +7,11 @@
  */
 
 import {
-  automationViews, NEW_WARNING_DAYS, toApproval, toAutomation, toConnection, toDatabaseWarning, toProject, toResource, toRun, toStoredEvent, toSyncState,
+  automationViews, manilaDayStart, NEW_WARNING_DAYS, toApproval, toAutomation, toConnection, toDatabaseWarning, toProject, toResource, toRun, toStoredEvent, toSyncState,
   type AgentRow, type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type DatabaseWarningRow, type ProjectRow,
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
+  type ScheduledAgent,
   type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type TaskAgentRow,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
@@ -28,7 +29,7 @@ export type { HomeData, ProjectDetail } from "./shapes.ts";
 export async function loadHome(): Promise<HomeData> {
   const supabase = await createClient();
 
-  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs, warnings, agents] =
+  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs, warnings, agents, schedule, tasks, chatSpend, agentSpend] =
     await Promise.all([
       supabase.from("projects").select("*"),
       supabase.from("resources").select("*").eq("archived", false),
@@ -67,6 +68,11 @@ export async function loadHome(): Promise<HomeData> {
         .not("agent_repo", "is", null)
         .gte("changed_at", new Date(Date.now() - AGENT_TASK_DAYS * 86_400_000).toISOString())
         .order("changed_at", { ascending: false }),
+      supabase.from("agent_list").select("id, name, project, paused, next_run_at, waiting_approval_id"),
+      supabase.from("tasks").select("id, title, status, updated_at, projects(name), approvals(id)")
+        .or(`status.eq.in_progress,and(status.eq.done,updated_at.gte.${manilaDayStart(new Date()).toISOString()})`),
+      supabase.from("chat_spend_by_model").select("*").order("month_usd", { ascending: false }),
+      supabase.from("agent_spend").select("*").maybeSingle(),
     ]);
 
   const settingsMap: Record<string, unknown> = {};
@@ -76,7 +82,21 @@ export async function loadHome(): Promise<HomeData> {
 
   const brief = ((briefs.data ?? []) as { output: string | null; started_at: string }[])[0];
 
+  const month = agentSpend.data as { month_usd: number; sessions: number; priced: number } | null;
+
   return {
+    schedule: (schedule.data ?? []) as ScheduledAgent[],
+    tasks: ((tasks.data ?? []) as unknown as {
+      id: string; title: string; status: string; updated_at: string;
+      projects: { name: string } | null; approvals: { id: string } | null;
+    }[]).map(({ projects: of, approvals: spec, ...t }) => ({
+      ...t, project: of?.name ?? null, approval_id: spec?.id ?? null,
+    })),
+    spend: month && chatSpend.data ? {
+      chat: (chatSpend.data as { model: string; month_usd: number }[])
+        .map((r) => ({ model: r.model, usd: Number(r.month_usd) })),
+      agents: { usd: Number(month.month_usd), sessions: month.sessions, priced: month.priced },
+    } : null,
     agents: (agents.data ?? []) as TaskAgentRow[],
     brief: brief?.output ? { output: brief.output, at: brief.started_at } : null,
     warnings: (warnings.data ?? []).map((r) => toDatabaseWarning(r as DatabaseWarningRow)),

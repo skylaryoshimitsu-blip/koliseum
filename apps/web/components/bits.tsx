@@ -95,16 +95,6 @@ export function Panel({
   );
 }
 
-/** A section the spec defers to a later phase. Shown, but visibly inert. */
-export function Placeholder({ title, note }: { title: string; note: string }) {
-  return (
-    <section className="rounded-[14px] border border-dashed border-line bg-card/40 px-5 py-4.5">
-      <h2 className="m-0 text-[15px] font-semibold text-muted">{title}</h2>
-      <p className="mt-1.5 mb-0 text-[12px] text-faint">{note}</p>
-    </section>
-  );
-}
-
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   running: "Running",
   succeeded: "Succeeded",

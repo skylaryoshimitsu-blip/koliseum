@@ -7,7 +7,7 @@
  */
 
 import type {
-  AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState, TaskAgentRow,
+  AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, Project, Resource, Run, StoredEvent, SyncState, ScheduledAgent, TaskAgentRow, TodayTask,
 } from "@koliseum/core";
 
 /** How many events the feed shows. */
@@ -54,6 +54,18 @@ export interface HomeData {
   brief: { output: string; at: string } | null;
   /** Open database warnings a recent check found as new. */
   warnings: DatabaseWarning[];
+  /** For the Today card: every agent, and tasks in progress or finished in the last day. */
+  schedule: ScheduledAgent[];
+  tasks: TodayTask[];
+  /** This month's AI spend, or null when it could not be read. */
+  spend: AiSpend | null;
+}
+
+export interface AiSpend {
+  /** Chat replies, by model, largest first. */
+  chat: { model: string; usd: number }[];
+  /** Agent sessions. `priced` of the `sessions` have a cost. */
+  agents: { usd: number; sessions: number; priced: number };
 }
 
 export interface AutomationsData {
