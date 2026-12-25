@@ -89,6 +89,10 @@ tests without touching the network or really waiting out a rate limit.
 | Vercel | GET | `/v9/projects/{id}/env` (variable **names** only) |
 | Vercel | GET | `/v9/projects/{name}` (`new-project` only, to see whether a name is free) |
 | Vercel | GET | `/v7/deployments?projectId={id}&limit=1` (`new-project` only) |
+| Vercel | GET | `/v1/storage/stores` (`new-project` only; not in Vercel's published list, but its own command-line tool uses it) |
+| Vercel | GET | `/v1/integrations/configurations` and `/v1/integrations/integration/supabase/products/supabase/plans` (`new-project` only) |
+| Vercel | **POST** | `/v1/storage/stores/integration/direct` (`new-project` only: a free Supabase database) |
+| Vercel | **POST** | `/v1/integrations/installations/{id}/resources/{id}/connections` (`new-project` only: connects it) |
 | Vercel | **POST** | `/v13/deployments` (`new-project` only: a new project's empty first deploy) |
 | Vercel | **POST** | `/v11/projects` (`new-project` only, on Golden's confirm) |
 | Supabase | GET | `/v1/projects` |
@@ -350,11 +354,16 @@ Approve and create then has the `new-project` function make a private GitHub rep
 
 Each attempt is a row in `new_projects`. **Everything is looked for before it is made**, so
 Try again carries on after a failure and makes nothing twice. A repo or site that is not
-this attempt's own is left alone. When both exist, `settle_new_project` adds the project,
+this attempt's own is left alone. When all of it exists, `settle_new_project` adds the project,
 puts its repo on `agent_repos`, and leaves its first version on Home as a spec to approve.
 
 Vercel makes a project's **first deploy the live one**, even from a pull request's branch. So
 the empty repo is deployed right away, and an agent's work stays a preview until it is merged.
+
+**Add a database** also makes a Supabase database, through Vercel and with `VERCEL_TOKEN_OWN`,
+because Supabase only lets Vercel make one in the account that has free room. The request names
+the free plan, so it cannot start a paid one, and with no room nothing is made. Vercel sets
+the project's variables itself, for previews and the live site: Koliseum never sees them.
 
 `GITHUB_TOKEN_CREATE` has one permission, Repository creation, so it cannot change code.
 

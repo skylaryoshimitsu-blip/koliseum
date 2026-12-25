@@ -19,6 +19,7 @@ export function NewProject({ unfinished }: { unfinished: UnfinishedProject | nul
   const [name, setName] = useState(unfinished?.name ?? "");
   const [kind, setKind] = useState<"zenyra" | "personal">(unfinished?.kind ?? "zenyra");
   const [about, setAbout] = useState(unfinished?.about ?? "");
+  const [database, setDatabase] = useState(unfinished?.with_database ?? false);
   const [plan, setPlan] = useState<NewProjectPlan | null>(null);
   const [created, setCreated] = useState<Created | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,9 +30,9 @@ export function NewProject({ unfinished }: { unfinished: UnfinishedProject | nul
     setError(null);
     try {
       if (!confirm) {
-        setPlan(await callFunction<NewProjectPlan>("new-project", { name, kind, about }));
+        setPlan(await callFunction<NewProjectPlan>("new-project", { name, kind, about, database }));
       } else {
-        const result = await callFunction<NewProjectResult>("new-project", { name, kind, about, confirm });
+        const result = await callFunction<NewProjectResult>("new-project", { name, kind, about, database, confirm });
         if (result.state === "created") {
           setCreated(result);
           router.refresh();
@@ -60,15 +61,20 @@ export function NewProject({ unfinished }: { unfinished: UnfinishedProject | nul
               <span className="font-medium [overflow-wrap:anywhere]">{plan.repo}</span>
             </li>
             <li>A Vercel project connected to it: <span className="font-medium">{plan.repo.split("/")[1]}</span>. Its free vercel.app address stays empty until you merge the first version.</li>
+            {plan.database ? (
+              <li>
+                A free Supabase database in Singapore, connected to it. It pauses after a week without use.
+              </li>
+            ) : null}
             <li>The project <span className="font-medium">{plan.name}</span> in Koliseum, which agents may work on</li>
           </ul>
           <p className="mt-3 mb-0 text-[13px] text-muted">
-            No database, and nothing to pay. No agent starts yet: you decide that next.
+            {plan.database ? "Nothing to pay." : "No database, and nothing to pay."} No agent starts yet: you decide that next.
           </p>
           {error ? <p role="alert" className="mt-3 mb-0 text-[13px] text-bad [overflow-wrap:anywhere]">{error}</p> : null}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={() => void send(true)} className={SOLID}>
-              {busy ? "Creating…" : error ? "Try again" : "Approve and create"}
+              {busy ? (plan.database ? "Creating, up to 2 minutes…" : "Creating…") : error ? "Try again" : "Approve and create"}
             </button>
             <button type="button" disabled={busy} onClick={() => { setPlan(null); setError(null); }} className={QUIET}>Back</button>
           </div>
@@ -92,8 +98,12 @@ export function NewProject({ unfinished }: { unfinished: UnfinishedProject | nul
               What it should do
               <textarea required maxLength={10_000} rows={8} value={about} onChange={(e) => setAbout(e.target.value)} className={`${FIELD} resize-y`} />
             </label>
+            <label className="flex items-start gap-2 text-[13px]">
+              <input type="checkbox" checked={database} onChange={(e) => setDatabase(e.target.checked)} className="mt-0.5" />
+              <span>Add a database <span className="text-muted">(Supabase, free). For anything that must remember what people enter.</span></span>
+            </label>
             <button type="submit" disabled={busy} className={`${SOLID} self-start`}>
-              {busy ? "Checking the name…" : "See what will be created"}
+              {busy ? "Checking…" : "See what will be created"}
             </button>
           </form>
         </Panel>

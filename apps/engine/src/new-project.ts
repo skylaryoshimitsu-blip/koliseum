@@ -1,8 +1,8 @@
 /**
- * new-project — makes a new project's GitHub repo and Vercel project.
+ * new-project — makes a new project's GitHub repo, Vercel project and database.
  *
- *   POST /new-project   { name, kind, about }                  -> NewProjectPlan, and makes nothing
- *   POST /new-project   { name, kind, about, confirm: true }   -> NewProjectResult
+ *   POST /new-project   { name, kind, about, database }                  -> NewProjectPlan, and makes nothing
+ *   POST /new-project   { name, kind, about, database, confirm: true }   -> NewProjectResult
  *
  * The caller's own sign-in is the authentication, as for pull-request: the database
  * checks that it is the owner with the second factor before anything is made, and the
@@ -11,7 +11,7 @@
  * GITHUB_TOKEN_CREATE makes the repo and is used for nothing else.
  */
 
-import { createProject, REPO_OWNER, slugOf, takenBy, type NewProjectPlan, type NewProjectResult } from "../../../packages/core/src/agent/new-project.ts";
+import { createProject, noDatabase, REPO_OWNER, slugOf, takenBy, type NewProjectPlan, type NewProjectResult } from "../../../packages/core/src/agent/new-project.ts";
 
 /** Any origin may call: only a sign-in token counts, and another site could not have one. */
 const CORS = {
@@ -19,7 +19,7 @@ const CORS = {
   "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
   "access-control-allow-methods": "POST, OPTIONS",
 };
-interface Row { id: string; created_at: string; repo_made: boolean; project_id: string; approval_id: string }
+interface Row { id: string; created_at: string; repo_made: boolean; database_id: string | null; project_id: string; approval_id: string }
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -49,7 +49,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const createToken = Deno.env.get("GITHUB_TOKEN_CREATE")?.trim();
   if (!githubToken || !vercelToken) return refuse(503, "GITHUB_TOKEN_OWN or VERCEL_TOKEN_OWN is not set.");
   if (!createToken) return refuse(503, "GITHUB_TOKEN_CREATE is not set, so nothing can be made from here.");
-  const deps = { githubToken, vercelToken, signal: AbortSignal.timeout(60_000) };
+  const deps = { githubToken, vercelToken, signal: AbortSignal.timeout(120_000) };
 
   const rpc = (fn: string, args: Record<string, unknown>, key: string, as: string) =>
     fetch(`${url}/rest/v1/rpc/${fn}`, {
@@ -69,27 +69,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const checked = await rpc("check_new_project", { name, repo }, anonKey, authorization);
   if (!checked.ok) return await notAllowed("check_new_project", checked);
   const [earlier] = await checked.json() as Row[];
-  if (!earlier) {
+  // One that an earlier attempt made stays part of the project.
+  const database = body?.database === true || Boolean(earlier?.database_id);
+  if (!earlier || (database && !earlier.database_id)) {
     try {
-      const taken = await takenBy(slug, deps);
-      if (taken) return refuse(409, taken);
+      const problem = (earlier ? null : await takenBy(slug, deps))
+        ?? (database ? await noDatabase(slug, earlier?.created_at ?? null, deps) : null);
+      if (problem) return refuse(409, problem);
     } catch (error) {
       console.log(`new-project: checking the name: ${error instanceof Error ? error.message : "failed"}`);
       return refuse(502, "GitHub or Vercel could not be read, so nothing was made. Try again.");
     }
   }
-  if (body?.confirm !== true) return json(200, { name, repo, repoMade: earlier?.repo_made ?? false } satisfies NewProjectPlan);
+  if (body?.confirm !== true) return json(200, { name, repo, repoMade: earlier?.repo_made ?? false, database } satisfies NewProjectPlan);
 
-  const begun = await rpc("begin_new_project", { name, kind, about, repo }, anonKey, authorization);
+  const begun = await rpc("begin_new_project", { name, kind, about, repo, with_database: database }, anonKey, authorization);
   if (!begun.ok) return await notAllowed("begin_new_project", begun);
   const row = await begun.json() as Row;
 
-  const { githubId, vercelId, error } = await createProject(slug, row.created_at, { ...deps, createToken });
-  console.log(`new-project: ${row.id} repo ${githubId ? "made" : "not made"}, site ${vercelId ? "made" : "not made"}`);
+  const { githubId, vercelId, databaseId, error } = await createProject(slug, row.created_at, database, { ...deps, createToken });
+  console.log(`new-project: ${row.id} repo ${githubId ? "made" : "not made"}, site ${vercelId ? "made" : "not made"}, database ${databaseId ? "made" : database ? "not made" : "not wanted"}`);
   // Only the saving is tried again, never the making.
   for (let attempt = 1; attempt <= 3; attempt++) {
     const saved = await rpc("settle_new_project", {
-      made: row.id, github_id: githubId ?? null, vercel_id: vercelId ?? null, error: error ?? null,
+      made: row.id, github_id: githubId ?? null, vercel_id: vercelId ?? null, error: error ?? null, database_id: databaseId ?? null,
     }, serviceKey, `Bearer ${serviceKey}`).catch(() => null);
     if (saved?.ok) {
       const done = await saved.json() as Row;
@@ -101,7 +104,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
   return json(200, {
     state: "stopped", repoMade: Boolean(githubId),
-    error: error ?? "Both were made, but Koliseum could not save them. Wait three minutes and try again: nothing is made twice.",
+    error: error ?? "Everything was made, but Koliseum could not save them. Wait three minutes and try again: nothing is made twice.",
   } satisfies NewProjectResult);
 });
 
