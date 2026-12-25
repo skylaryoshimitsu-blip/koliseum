@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { chatFolders, type ChatListRow } from "../index.ts";
 
-const chat = (id: string, project_id: string | null): ChatListRow => ({
-  id, project_id, title: id, tags: [], model_id: null, source: "koliseum", snippet: null,
+const chat = (id: string, chat_project_id: string | null): ChatListRow => ({
+  id, chat_project_id, project_id: null, title: id, tags: [], model_id: null, source: "koliseum", snippet: null,
   created_at: "2026-12-25T00:00:00Z", updated_at: "2026-12-25T00:00:00Z",
 } as ChatListRow);
 const PROJECTS = [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }];

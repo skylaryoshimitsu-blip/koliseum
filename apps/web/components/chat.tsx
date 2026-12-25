@@ -25,7 +25,7 @@ import { DraftFiles, prepareFile, SentFiles, uploadFile, type DraftFile, type Sh
 import { useFolds } from "./folds.tsx";
 import { ChatList } from "./chat-list.tsx";
 import { ChatDetails, NewChatDetails, SpecAction } from "./chat-tools.tsx";
-import { chatHref, dollars, modelLabel } from "./chat-words.ts";
+import { dollars, modelLabel } from "./chat-words.ts";
 import { Markdown } from "./markdown.tsx";
 import type { ShellProject } from "./shell.tsx";
 
@@ -59,10 +59,9 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const { folds, fold } = useFolds();
-  // A new chat starts in the project the list is showing, until another is picked.
-  const [picked, setPicked] = useState<{ project: string | null } | null>(null);
+  // What a new chat is linked to.
+  const [newProject, setNewProject] = useState<string | null>(null);
   const [withContext, setWithContext] = useState(false);
-  const newProject = picked ? picked.project : filter.project;
   const end = useRef<HTMLDivElement>(null);
 
   const saved = pending?.messageId != null &&
@@ -157,10 +156,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
       setPending(null);
     }
     if (conversation) router.refresh();
-    else {
-      const project = newProject === filter.project ? filter.project : null;
-      router.push(chatHref(`/chat/${conversationId}`, { query: "", project }));
-    }
+    else router.push(`/chat/${conversationId}`);
   }
 
   const canSend = !busy && !preparing && !unreadable && (draft.trim() !== "" || attached.length > 0);
@@ -187,7 +183,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
         <ChatList
           rows={conversations}
           filter={filter}
-          projects={projects}
+          projects={data.chatProjects}
           models={models}
           openId={conversation?.id ?? null}
           now={now}
@@ -239,7 +235,7 @@ export function Chat({ data, projects, now }: { data: ChatData; projects: ShellP
             projects={projects}
             project={newProject}
             withContext={withContext}
-            onProject={(project) => setPicked({ project })}
+            onProject={setNewProject}
             onContext={setWithContext}
           />
         )}

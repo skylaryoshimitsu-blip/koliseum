@@ -1,19 +1,19 @@
 "use client";
 
 /**
- * The conversations column: search, a project filter, and the chats in a folder
- * per project, or as one list while searching.
+ * The conversations column: search, and the chats in a folder per chat project,
+ * or as one list while searching.
  *
- * What is being searched for lives in the address (?q= and ?project=), so it
- * survives opening one of the results.
+ * What is being searched for lives in the address (?q=), so it survives opening
+ * one of the results.
  */
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { chatFolders, type ChatFilter, type ChatListRow, type ChatModelRow } from "@koliseum/core";
-import { moveChats } from "@/app/actions.ts";
-import type { ShellProject } from "./shell.tsx";
+import { deleteChatProject, moveChats, saveChatProject, type ActionResult } from "@/app/actions.ts";
+import { ChatProjectBox, type ChatProject, type ProjectQuestion } from "./chat-project-box.tsx";
 import { QUIET, SOLID, sinceWords } from "./bits.tsx";
 import { FoldIcon } from "./folds.tsx";
 import { chatHref, modelLabel } from "./chat-words.ts";
@@ -27,7 +27,7 @@ const LIST_LIMIT = 200;
 export function ChatList({ rows, filter, projects, models, openId, now, onOpen, onHide }: {
   rows: ChatListRow[];
   filter: ChatFilter;
-  projects: ShellProject[];
+  projects: ChatProject[];
   models: ChatModelRow[];
   openId: string | null;
   now: string;
@@ -47,34 +47,52 @@ export function ChatList({ rows, filter, projects, models, openId, now, onOpen, 
     start(() => router.replace(chatHref(path, next)));
   };
   const typed = () => input.current?.value.trim() ?? "";
-  const filtered = filter.query !== "" || filter.project !== null;
+  const filtered = filter.query !== "";
 
   // The chats ticked to be moved; null while not picking.
   const [picked, setPicked] = useState<Set<string> | null>(null);
-  // The chats the box with projects is open for.
-  const [choosing, setChoosing] = useState<string[]>([]);
-  const chooser = useRef<HTMLDialogElement>(null);
+  const [question, ask] = useState<ProjectQuestion | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [moving, move] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const folders = chatFolders(rows, projects);
   const openIn = folders.find((f) => f.rows.some((c) => c.id === openId))?.project?.id;
-  const choose = (chats: string[]) => { setChoosing(chats); chooser.current?.showModal(); };
+  const count = (chats: string[]) => (chats.length === 1 ? "1 chat" : `${chats.length} chats`);
+  const choose = (chats: string[]) => ask({
+    kind: "move", chats,
+    what: chats.length === 1 ? `“${rows.find((c) => c.id === chats[0])?.title ?? "this chat"}”` : count(chats),
+  });
+  const say = (what: string | null) => { setError(null); setDone(what); };
   const moveTo = (chats: string[], project: string | null) => {
-    chooser.current?.close();
-    setError(null);
-    setDone(null);
-    const moved = chats.filter((id) => rows.find((c) => c.id === id)?.project_id !== project);
-    const where = projects.find((p) => p.id === project)?.name ?? "No project";
+    say(null);
     move(async () => {
-      const result = moved.length > 0 ? await moveChats(moved, project) : { ok: true };
+      const result = await moveChats(chats, project);
       if (result.ok) {
         setPicked(null);
-        setDone(`Moved ${chats.length === 1 ? "1 chat" : `${chats.length} chats`} to ${where}.`);
+        setDone(`Moved ${count(chats)} to ${projects.find((p) => p.id === project)?.name ?? "No project"}.`);
       } else setError(result.error ?? "Could not move them.");
       router.refresh();
     });
+  };
+  const name = async (typedName: string, project: string | null, chats: string[]): Promise<ActionResult> => {
+    say(null);
+    const saved = await saveChatProject(typedName, project);
+    if (!saved.ok) return saved;
+    const called = typedName.trim();
+    setDone(project ? `Renamed to ${called}.` : `Created ${called}.`);
+    if (chats.length > 0) {
+      const result = await moveChats(chats, saved.id!);
+      if (result.ok) { setPicked(null); setDone(`Moved ${count(chats)} to ${called}.`); }
+      else setError(`The project was made, but the chats could not be moved. ${result.error ?? ""}`);
+    }
+    router.refresh();
+    return { ok: true };
+  };
+  const remove = async (project: ChatProject): Promise<ActionResult> => {
+    const result = await deleteChatProject(project.id);
+    if (result.ok) { say(`Deleted ${project.name}.`); router.refresh(); }
+    return result;
   };
   const shared = {
     filter, projects, models, openId, now, onOpen, picked, onMove: (id: string) => choose([id]),
@@ -91,7 +109,7 @@ export function ChatList({ rows, filter, projects, models, openId, now, onOpen, 
     <>
       <div className="flex items-center gap-2">
         <Link
-          href={chatHref("/chat", { query: "", project: filter.project })}
+          href={"/chat"}
           onClick={onOpen}
           className="flex-1 rounded-[8px] bg-accent px-3 py-2 text-center text-[13px] font-semibold text-ground hover:bg-accent-bright hover:text-ground"
         >
@@ -107,36 +125,33 @@ export function ChatList({ rows, filter, projects, models, openId, now, onOpen, 
         defaultValue={filter.query}
         onChange={() => {
           clearTimeout(timer.current);
-          timer.current = setTimeout(() => apply({ ...filter, query: typed() }), TYPING_MS);
+          timer.current = setTimeout(() => apply({ query: typed() }), TYPING_MS);
         }}
         aria-label="Search chats"
         placeholder="Search, or #tag"
         className="min-w-0 rounded-[8px] border border-line-strong bg-field px-2.5 py-1.5 text-[16px] text-ink lg:text-[13px]"
       />
-      <select
-        value={filter.project ?? ""}
-        onChange={(e) => apply({ query: typed(), project: e.target.value || null })}
-        aria-label="Show chats from"
-        className="min-w-0 rounded-[8px] border border-line-strong bg-field px-2 py-1.5 text-[13px] text-ink"
-      >
-        <option value="">All projects</option>
-        {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
       {picked ? (
         <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-line p-2.5">
           <span className="w-full text-[12px] text-muted">{picked.size === 0 ? "Tick the chats to move." : `${picked.size} selected`}</span>
           <button type="button" disabled={moving || picked.size === 0} onClick={() => choose([...picked])} className={SOLID}>Move to…</button>
           <button type="button" disabled={moving} onClick={() => setPicked(null)} className={QUIET}>Cancel</button>
         </div>
-      ) : rows.length > 0 ? (
-        <button type="button" onClick={() => { setPicked(new Set()); setDone(null); }} className={QUIET}>Select chats to move</button>
-      ) : null}
+      ) : (
+        <div className="flex flex-col gap-2">
+          <button type="button" onClick={() => ask({ kind: "name", project: null })} className={QUIET}>New project</button>
+          {rows.length > 0 ? (
+            <button type="button" onClick={() => { setPicked(new Set()); say(null); }} className={QUIET}>Select chats to move</button>
+          ) : null}
+        </div>
+      )}
       <p role="status" className="m-0 px-2 text-[12px] text-good empty:hidden">{moving ? "Moving…" : done}</p>
       {error ? <p role="alert" className="m-0 px-2 text-[12px] text-bad">{error}</p> : null}
       <div aria-busy={searching} className={`flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto ${searching ? "opacity-60" : ""}`}>
         {rows.length === 0 ? (
           <p className="m-0 px-2 text-[13px] text-muted">{filtered ? "No chats match." : "No chats yet."}</p>
-        ) : filtered ? rows.map((c) => <Row key={c.id} chat={c} named {...shared} />) : folders.map(({ project, rows: inside }) => (
+        ) : null}
+        {filtered ? rows.map((c) => <Row key={c.id} chat={c} named {...shared} />) : folders.map(({ project, rows: inside }) => (
           <details
             key={project?.id ?? "none"} open={project ? project.id === openIn : !openIn}
             onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAGGED)) { e.preventDefault(); setOver(project?.id ?? "none"); } }}
@@ -157,6 +172,12 @@ export function ChatList({ rows, filter, projects, models, openId, now, onOpen, 
               {rows.length < LIST_LIMIT ? <span className="ml-auto text-[11px] font-normal text-faint">{inside.length}</span> : null}
             </summary>
             <div className="mb-1 flex flex-col gap-0.5 pl-2">
+              {project ? (
+                <div className="flex gap-3 px-2.5 pb-1 text-[11px]">
+                  <button type="button" onClick={() => ask({ kind: "name", project })} aria-label={`Rename ${project.name}`} className="bg-transparent p-0 py-1 text-muted hover:text-ink">Rename</button>
+                  <button type="button" onClick={() => ask({ kind: "delete", project })} aria-label={`Delete ${project.name}`} className="bg-transparent p-0 py-1 text-muted hover:text-ink">Delete</button>
+                </div>
+              ) : null}
               {inside.length === 0 ? <p className="m-0 px-2.5 py-1.5 text-[12px] text-faint">No chats yet. Press Move on a chat to put it here.</p> : null}
               {inside.map((c) => <Row key={c.id} chat={c} named={false} {...shared} />)}
             </div>
@@ -167,27 +188,9 @@ export function ChatList({ rows, filter, projects, models, openId, now, onOpen, 
         ) : null}
       </div>
       <Link href="/chat/import" className="px-2 text-[12px]">Import old chats</Link>
-      <dialog
-        ref={chooser} aria-label="Move to a project" onClick={(e) => { if (e.target === chooser.current) chooser.current.close(); }}
-        className="m-auto max-h-[80dvh] w-[min(380px,calc(100vw-32px))] overflow-y-auto rounded-[14px] border border-line-strong bg-card p-0 text-ink backdrop:bg-black/60"
-      >
-        <div className="flex flex-col gap-1 p-4">
-          <div className="mb-2 flex items-start gap-3">
-            <h2 className="m-0 min-w-0 flex-1 text-[15px] font-semibold [overflow-wrap:anywhere]">
-              Move {choosing.length === 1 ? `“${rows.find((c) => c.id === choosing[0])?.title ?? "this chat"}”` : `${choosing.length} chats`} to
-            </h2>
-            <button type="button" onClick={() => chooser.current?.close()} className={QUIET}>Cancel</button>
-          </div>
-          {[...projects, { id: null, name: "No project" }].map((p) => (
-            <button
-              key={p.id ?? "none"} type="button" onClick={() => moveTo(choosing, p.id)}
-              className="rounded-[8px] bg-transparent px-3 py-2.5 text-left text-[14px] text-ink hover:bg-card-raised"
-            >
-              {p.name}
-            </button>
-          ))}
-        </div>
-      </dialog>
+      {question ? (
+        <ChatProjectBox question={question} projects={projects} onMove={moveTo} onName={name} onDelete={remove} onClose={() => ask(null)} />
+      ) : null}
     </>
   );
 }
@@ -198,7 +201,7 @@ function Row({ chat: c, named, filter, projects, models, openId, now, onOpen, pi
   /** Says which project it is in; inside a folder that is plain already. */
   named: boolean;
   filter: ChatFilter;
-  projects: ShellProject[];
+  projects: ChatProject[];
   models: ChatModelRow[];
   openId: string | null;
   now: string;
@@ -209,7 +212,7 @@ function Row({ chat: c, named, filter, projects, models, openId, now, onOpen, pi
   /** The chats that go along when this one is dragged. */
   dragged: (id: string) => string[];
 }) {
-  const project = named && !filter.project ? projects.find((p) => p.id === c.project_id)?.name : null;
+  const project = named ? projects.find((p) => p.id === c.chat_project_id)?.name : null;
   const filed = [project, ...c.tags.map((t) => `#${t.replaceAll(" ", "-")}`)].filter(Boolean).join(" ");
   const words = (
     <>

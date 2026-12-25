@@ -367,8 +367,9 @@ async function loadMessages(supabase: Awaited<ReturnType<typeof createClient>>, 
 /** The Chat screen, with one conversation open or none. */
 export async function loadChat(id: string | null, filter: ChatFilter): Promise<ChatData> {
   const supabase = await createClient();
-  const [conversations, open, messages, specs, cards, agents, files, models, providers, spend, settings] = await Promise.all([
-    supabase.rpc("search_chats", { query: filter.query, project: filter.project }),
+  const [conversations, chatProjects, open, messages, specs, cards, agents, files, models, providers, spend, settings] = await Promise.all([
+    supabase.rpc("search_chats", { query: filter.query }),
+    supabase.from("chat_projects").select("id, name").order("name"),
     id ? supabase.from("conversations").select("*").eq("id", id).maybeSingle() : { data: null },
     id ? loadMessages(supabase, id) : [],
     id
@@ -393,6 +394,7 @@ export async function loadChat(id: string | null, filter: ChatFilter): Promise<C
   return {
     conversations: (conversations.data ?? []) as ChatListRow[],
     filter,
+    chatProjects: (chatProjects.data ?? []) as { id: string; name: string }[],
     conversation,
     messages,
     specs: (specs.data ?? []) as ChatSpecRow[],
