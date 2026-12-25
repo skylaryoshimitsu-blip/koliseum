@@ -3,15 +3,14 @@
 /**
  * The app frame: the left navigation rail from the Home mockup, plus the main
  * content area. Home and the project page both render inside it so the rail is
- * always present.
+ * always present. On a phone the rail folds into one Menu button.
  *
- * Nav items for features later phases add (Agent runs, and a Settings
- * page) are shown but visibly inert, the same way the Home panels
- * for those phases are quiet placeholders.
+ * Settings is still to be built, so it is shown but visibly inert.
  */
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import type { Health } from "@koliseum/core";
 import { HEALTH_COLOUR } from "./bits.tsx";
 
@@ -27,11 +26,6 @@ export interface EngineStatus {
   connectionsTotal: number;
 }
 
-const LATER = [
-  { key: "agent-runs", label: "Agent runs" },
-  { key: "settings", label: "Settings" },
-] as const;
-
 export function Shell({
   projects, engine, children,
 }: {
@@ -42,14 +36,15 @@ export function Shell({
   const pathname = usePathname();
   const onHome = pathname === "/";
   const onProject = pathname.startsWith("/projects/");
+  const [open, setOpen] = useState(false);
 
   return (
-    <div className="flex min-h-screen flex-wrap">
+    <div className="flex min-h-screen flex-col md:flex-row">
       <nav
         aria-label="Main"
-        className="flex min-w-0 flex-[1_1_220px] flex-col gap-1 border-r border-line bg-panel px-3.5 py-5 md:max-w-[260px]"
+        className="flex flex-col border-b border-line bg-panel px-3.5 py-3 md:w-[230px] md:flex-none md:border-r md:border-b-0 md:py-5"
       >
-        <div className="flex items-center gap-2.5 px-2 pt-1 pb-4.5">
+        <div className="flex items-center gap-2.5 px-2 md:pt-1 md:pb-4.5">
           <span
             className="flex size-7 items-center justify-center rounded-[7px] bg-accent"
             aria-hidden="true"
@@ -59,7 +54,19 @@ export function Shell({
             </svg>
           </span>
           <span className="text-[15px] font-bold">Koliseum</span>
+          <button
+            type="button" aria-expanded={open} aria-controls="menu" onClick={() => setOpen(!open)}
+            className="ml-auto rounded-[8px] border border-line-strong bg-transparent px-3.5 py-2 text-[13px] text-ink md:hidden"
+          >
+            {open ? "Close" : "Menu"}
+          </button>
         </div>
+
+        {/* Any link closes it again, also one to the page already open. */}
+        <div
+          id="menu" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}
+          className={`${open ? "flex" : "hidden"} flex-col gap-1 pt-3 md:flex md:flex-1 md:pt-0`}
+        >
 
         {projects.length > 0 ? (
           <div className="mb-3.5 flex flex-col gap-1 px-2">
@@ -90,17 +97,14 @@ export function Shell({
         <NavLink href="/agents" label="Agents" active={pathname === "/agents"} />
         <NavLink href="/automations" label="Automations" active={pathname === "/automations"} />
 
-        {LATER.map((item) => (
-          <span
-            key={item.key}
-            aria-disabled="true"
-            title="Arrives in a later phase"
-            className="flex cursor-default items-center justify-between rounded-[8px] px-2.5 py-2.5 text-[13px] text-faint"
-          >
-            {item.label}
-            <span className="rounded-[6px] border border-line px-1.5 text-[10px] uppercase tracking-[0.04em]">soon</span>
-          </span>
-        ))}
+        <span
+          aria-disabled="true"
+          title="Not built yet"
+          className="flex cursor-default items-center justify-between rounded-[8px] px-2.5 py-2.5 text-[13px] text-faint"
+        >
+          Settings
+          <span className="rounded-[6px] border border-line px-1.5 text-[10px] uppercase tracking-[0.04em]">soon</span>
+        </span>
 
         <div className="mt-auto flex flex-col gap-1.5 rounded-[10px] border border-line px-2.5 py-3 text-[12px] text-muted">
           <span className="flex items-center gap-2">
@@ -115,9 +119,10 @@ export function Shell({
             {engine.connectionsTotal === 1 ? "" : "s"} syncing
           </span>
         </div>
+        </div>
       </nav>
 
-      <div className="flex min-w-0 flex-[999_1_560px] flex-col">{children}</div>
+      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
     </div>
   );
 }

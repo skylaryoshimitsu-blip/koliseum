@@ -21,10 +21,11 @@ import { FEED_SIZE, RUNS_LIMIT, type ApprovalView, type HomeData } from "@/lib/s
 import { progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
 import { approveAgentJob, decideApproval } from "@/app/actions.ts";
 import {
-  HealthDot, Panel, Placeholder, PROVIDER_LABEL, RunList, SeverityDot,
+  HealthDot, Panel, PROVIDER_LABEL, RunList, SeverityDot,
   clockWords, sinceWords,
 } from "./bits.tsx";
 import { Lessons } from "./lessons.tsx";
+import { Spend, Today } from "./today-spend.tsx";
 import { UnassignedTray } from "./unassigned-tray.tsx";
 
 const TIME_ZONE = "Asia/Manila";
@@ -188,8 +189,8 @@ export function Home({ data, now, email }: {
               <ConnectionsStrip flags={flags} at={at} />
               <div id="waiting" className="scroll-mt-4"><WaitingOnYou approvals={data.approvals} agents={data.agents} at={at} /></div>
               <AgentRuns runs={runs} automationNames={data.automationNames} at={at} />
-              <Placeholder title="Today" note="Tasks arrive in a later phase." />
-              <Placeholder title="AI spend" note="Spend tracking arrives in a later phase." />
+              <Today schedule={data.schedule} tasks={data.tasks} at={at} />
+              <Spend spend={data.spend} cap={Number(data.settings["chat_monthly_cap_usd"]) || null} at={at} />
             </div>
           </div>
         </>
