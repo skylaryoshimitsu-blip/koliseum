@@ -103,6 +103,8 @@ interface Store {
 }
 /** Singapore, where Golden's other databases are. */
 const REGION = "sin1";
+/** Vercel lists it with a default, which its own page fills in and its API may not. */
+const PUBLIC_PREFIX = "NEXT_PUBLIC_";
 /** Supabase's own limit on active free ones. */
 const FREE_DATABASES = 2;
 
@@ -150,10 +152,14 @@ async function makeDatabase(slug: string, since: string, site: string, deps: New
     // The free plan is named, so this can never start a paid one.
     const made = await post(`${VERCEL}/v1/storage/stores/integration/direct`, deps.vercelToken, {
       name: slug, integrationConfigurationId: installed, integrationProductIdOrSlug: "supabase",
-      billingPlanId: "free", metadata: { region: REGION },
+      billingPlanId: "free", metadata: { region: REGION, publicEnvVarPrefix: PUBLIC_PREFIX },
     }, deps);
     store = await lookAgain(look());
-    if (!store && made.status !== 200) return { error: `${before}, but not the database. ${vercelSaid(made.body)}` };
+    if (!store && made.status !== 200) {
+      // "Validation failed" alone does not say what to fix; the rest of the answer may.
+      console.log(`new-project: Vercel refused the database, ${made.status} ${JSON.stringify(made.body)?.slice(0, 1000)}`);
+      return { error: `${before}, but not the database. ${vercelSaid(made.body)}` };
+    }
   }
   if (store && !madeAfter(store, since)) return { error: `${before}. There is another database called ${slug}, so it was left alone.` };
 

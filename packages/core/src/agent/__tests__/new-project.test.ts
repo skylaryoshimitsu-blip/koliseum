@@ -195,7 +195,7 @@ describe("createProject with a database", () => {
     expect(await result).toEqual({ githubId: "7", vercelId: "prj_1", databaseId: REF });
     expect(sleep).toHaveBeenCalled();
     expect(writes.slice(2).map((w) => [w.url.replace("https://api.vercel.com", ""), w.body])).toEqual([
-      ["/v1/storage/stores/integration/direct", { name: "bake-shop", integrationConfigurationId: "icfg_1", integrationProductIdOrSlug: "supabase", billingPlanId: "free", metadata: { region: "sin1" } }],
+      ["/v1/storage/stores/integration/direct", { name: "bake-shop", integrationConfigurationId: "icfg_1", integrationProductIdOrSlug: "supabase", billingPlanId: "free", metadata: { region: "sin1", publicEnvVarPrefix: "NEXT_PUBLIC_" } }],
       ["/v1/integrations/installations/icfg_1/resources/store_1/connections", { projectId: "prj_1", envVarEnvironments: ["production", "preview"], makeEnvVarsSensitive: true }],
       ["/v13/deployments", DEPLOY],
     ]);

@@ -175,6 +175,7 @@ function vercelSaid(body) {
   return said ? `Vercel said: ${said.slice(0, 300)}` : "Vercel did not confirm it. Try again.";
 }
 var REGION = "sin1";
+var PUBLIC_PREFIX = "NEXT_PUBLIC_";
 var FREE_DATABASES = 2;
 var read = (path, deps) => new HttpClient({ token: deps.vercelToken, fetch: deps.fetch }).getJson(VERCEL + path, deps.signal);
 var databases = async (deps) => (await read("/v1/storage/stores", deps)).stores.filter((s) => s.product?.slug === "supabase");
@@ -220,10 +221,13 @@ async function makeDatabase(slug, since, site, deps) {
       integrationConfigurationId: installed,
       integrationProductIdOrSlug: "supabase",
       billingPlanId: "free",
-      metadata: { region: REGION }
+      metadata: { region: REGION, publicEnvVarPrefix: PUBLIC_PREFIX }
     }, deps);
     store = await lookAgain(look());
-    if (!store && made.status !== 200) return { error: `${before}, but not the database. ${vercelSaid(made.body)}` };
+    if (!store && made.status !== 200) {
+      console.log(`new-project: Vercel refused the database, ${made.status} ${JSON.stringify(made.body)?.slice(0, 1e3)}`);
+      return { error: `${before}, but not the database. ${vercelSaid(made.body)}` };
+    }
   }
   if (store && !madeAfter(store, since)) return { error: `${before}. There is another database called ${slug}, so it was left alone.` };
   for (let i = 0; i < 20 && !(store?.status === "available" && store.externalResourceId); i++) {
