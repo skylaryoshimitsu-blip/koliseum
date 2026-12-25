@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  ACTIVE_DAYS, activeProjects, connectionFlags, freshness, newWarnings, projectCards, recentRuns, search,
+  ACTIVE_DAYS, activeProjects, connectionFlags, eventsShown, freshness, newWarnings, projectCards, recentRuns, search,
   unassignedByProvider, STALE_AFTER_MINUTES,
   type TaskAgentRow, type WarningGroup,
 } from "@koliseum/core";
@@ -62,17 +62,20 @@ export function Home({ data, now, email, signedInAt }: {
   }, [router]);
   useAgentRecheck(data.agents.map(progressOf));
 
+  // A search still finds the hidden ones, and what waits on a decision always shows.
+  const projects = useMemo(() => data.projects.filter((p) => !p.hidden), [data.projects]);
   const cards = useMemo(
-    () => projectCards(data.projects, data.resources, data.events, at),
-    [data, at],
+    () => projectCards(projects, data.resources, data.events, at),
+    [projects, data, at],
   );
+  const events = useMemo(() => eventsShown(data.events, data.resources, data.projects), [data]);
   const active = useMemo(() => activeProjects(cards, at), [cards, at]);
   const groups = useMemo(() => unassignedByProvider(data.resources), [data.resources]);
   const broken = useMemo(() => connectionFlags(data.connections, at).filter((f) => !f.healthy && f.connection.status !== "pending"), [data.connections, at]);
   const alerts = useMemo(() => newWarnings(data.warnings, data.resources), [data.warnings, data.resources]);
   const fresh = useMemo(() => freshness(data.syncStates, at), [data.syncStates, at]);
   const runs = useMemo(
-    () => recentRuns(data.runs, data.resources, data.projects, RUNS_WINDOW),
+    () => recentRuns(data.runs, data.resources, data.projects, RUNS_WINDOW).filter((r) => !r.project?.hidden),
     [data.runs, data.resources, data.projects],
   );
   const hits = useMemo(
@@ -120,7 +123,7 @@ export function Home({ data, now, email, signedInAt }: {
           {groups.length > 0 ? (
             <UnassignedTray
               groups={groups}
-              projects={data.projects}
+              projects={projects}
               onChanged={refresh}
               busy={pending}
             />
@@ -145,7 +148,7 @@ export function Home({ data, now, email, signedInAt }: {
           </section>
 
           <div className="grid gap-5 lg:grid-cols-2">
-            <ActivityCard events={data.events} now={now} beside />
+            <ActivityCard events={events} now={now} beside />
             <RunsCard runs={runs} automationNames={data.automationNames} now={now} beside />
           </div>
         </>

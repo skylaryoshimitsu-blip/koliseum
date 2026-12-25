@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeProjects, connectionFlags, filterProjects, freshness, projectCards, projectForRun,
+  activeProjects, connectionFlags, eventsShown, filterProjects, freshness, projectCards, projectForRun,
   recentRuns, runsForProject, search,
   unassignedByProvider, EXPIRY_WARNING_DAYS, STALE_AFTER_MINUTES,
 } from "../home.ts";
@@ -376,5 +376,23 @@ describe("activeProjects", () => {
 
   it("counts exactly seven days as recent", () => {
     expect(show(named("edge", "healthy", days(7)))).toEqual(["edge"]);
+  });
+});
+
+describe("eventsShown", () => {
+  const resources = [resource({ id: "r1", projectId: "p1" }), resource({ id: "r2", projectId: "p2" }), resource({ id: "r3" })];
+  const events = [
+    event({ id: "in-hidden", resourceId: "r1" }), event({ id: "of-hidden", projectId: "p1" }),
+    event({ id: "other", resourceId: "r2" }), event({ id: "loose", resourceId: "r3" }), event({ id: "bare" }),
+  ];
+  const ids = (hidden: boolean) =>
+    eventsShown(events, resources, [project({ hidden }), project({ id: "p2" })]).map((e) => e.id);
+
+  it("leaves out a hidden project's, by its resources or by name", () => {
+    expect(ids(true)).toEqual(["other", "loose", "bare"]);
+  });
+
+  it("keeps everything while nothing is hidden", () => {
+    expect(ids(false)).toHaveLength(5);
   });
 });

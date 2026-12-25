@@ -25,6 +25,11 @@ import type { Connection, Project, Resource, StoredEvent, SyncState } from "@kol
 export type { HomeData, ProjectDetail } from "./shapes.ts";
 
 
+/** With what only the web app needs to know. */
+const readProject = (row: unknown): Project => ({
+  ...toProject(row as ProjectRow), hidden: (row as { hidden?: boolean }).hidden ?? false,
+});
+
 export async function loadHome(): Promise<HomeData> {
   const supabase = await createClient();
 
@@ -103,7 +108,7 @@ export async function loadHome(): Promise<HomeData> {
       ((automations.data ?? []) as { id: string; name: string }[]).map((a) => [a.id, a.name]),
     ),
     settings: settingsMap,
-    projects: (projects.data ?? []).map((r) => toProject(r as ProjectRow)),
+    projects: (projects.data ?? []).map((r) => readProject(r)),
     resources: (resources.data ?? []).map((r) => toResource(r as ResourceRow)),
     events: (events.data ?? []).map((r) => toStoredEvent(r as EventRow)),
     connections: (connections.data ?? []).map((r) => toConnection(r as ConnectionRow)),
@@ -158,7 +163,7 @@ export async function loadProject(projectId: string): Promise<ProjectDetail> {
     : { data: [] as RunRow[] };
 
   return {
-    project: projectRow ? toProject(projectRow as ProjectRow) : null,
+    project: projectRow ? readProject(projectRow) : null,
     resources,
     events: (eventRows ?? []).map((r) => toStoredEvent(r as EventRow)),
     runs: (runRows ?? []).map((r) => toRun(r as RunRow)),
@@ -185,7 +190,7 @@ async function projectIndex(supabase: Awaited<ReturnType<typeof createClient>>) 
     supabase.from("resources").select("*").not("project_id", "is", null),
   ]);
   return {
-    projects: (projects.data ?? []).map((r) => toProject(r as ProjectRow)),
+    projects: (projects.data ?? []).map((r) => readProject(r)),
     resources: (resources.data ?? []).map((r) => toResource(r as ResourceRow)),
   };
 }
@@ -284,9 +289,10 @@ export async function loadAutomations(now: Date): Promise<AutomationsData> {
 /** Every agent with its latest job, and the projects a new one can have. */
 export async function loadAgents(): Promise<AgentsData> {
   const supabase = await createClient();
-  const [agents, projects, setups] = await Promise.all([
+  const [agents, projects, hidden, setups] = await Promise.all([
     supabase.from("agent_list").select("*").order("created_at"),
     supabase.rpc("agent_projects"),
+    supabase.from("projects").select("id").eq("hidden", true),
     supabase.from("agent_setups").select("id, name, key").order("created_at"),
   ]);
   const rows = (agents.data ?? []) as AgentRow[];
@@ -295,7 +301,9 @@ export async function loadAgents(): Promise<AgentsData> {
   const jobs = (data ?? []) as TaskAgentRow[];
   return {
     agents: rows.map((r) => ({ ...r, last: jobs.find((j) => j.approval_id === r.last_approval_id) ?? null })),
-    projects: (projects.data ?? []) as AgentsData["projects"],
+    // A hidden one is only offered where an agent already works on it.
+    projects: ((projects.data ?? []) as AgentsData["projects"]).filter((p) =>
+      !hidden.data?.some((h) => h.id === p.id) || rows.some((r) => r.project_id === p.id)),
     setups: (setups.data ?? []) as AgentsData["setups"],
   };
 }
@@ -346,7 +354,7 @@ export async function loadShell(): Promise<ShellData> {
     supabase.from("sync_state").select("*"),
   ]);
   return {
-    projects: (projects.data ?? []).map((r) => toProject(r as ProjectRow)),
+    projects: (projects.data ?? []).map((r) => readProject(r)),
     connections: (connections.data ?? []).map((r) => toConnection(r as ConnectionRow)),
     syncStates: (syncStates.data ?? []).map((r) => toSyncState(r as SyncStateRow)),
   };
