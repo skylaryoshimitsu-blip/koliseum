@@ -1,7 +1,7 @@
 /**
  * Makes a new project's private GitHub repo and its Vercel project.
  *
- * Everything is looked for before they are made and again when the answer is not a plain
+ * Each thing is looked for before it is made, and again when the answer is not a plain
  * yes, so an attempt that stopped halfway can be repeated without making anything twice.
  */
 
