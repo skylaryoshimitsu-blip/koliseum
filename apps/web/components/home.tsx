@@ -136,6 +136,7 @@ export function Home({ data, now, email }: {
                 owner={owner} onOwner={setOwner}
                 client={client} onClient={setClient} clients={clients}
               />
+              <Link href="/projects/new" className="text-[13px] font-semibold sm:ml-auto">New project</Link>
             </div>
 
             {visible.length === 0 ? (

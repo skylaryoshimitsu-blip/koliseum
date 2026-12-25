@@ -79,12 +79,16 @@ tests without touching the network or really waiting out a rate limit.
 | GitHub | GET | `/repos/{repo}/pulls/{number}` |
 | GitHub | GET | `/repos/skylaryoshimitsu-blip/agent-kit/pulls/{number}/files?per_page=100` (`lessons` only) |
 | GitHub | **PUT** | `/repos/{repo}/pulls/{number}/merge` (`pull-request` and `lessons` only, on Golden's confirm) |
+| GitHub | **POST** | `/user/repos` (`new-project` only, on Golden's confirm) |
 | GitHub | **PATCH** | `/repos/skylaryoshimitsu-blip/agent-kit/pulls/{number}` (`lessons` only, to close a lesson Golden rejects) |
+| GitHub | GET | `/repos/{repo}` (`new-project` only, to see whether a name is free) |
 | Vercel | GET | `/v2/user` |
 | Vercel | GET | `/v10/projects?limit=100[&from=N][&teamId=…]` |
 | Vercel | GET | `/v7/deployments?projectId={id}&limit=N[&target=…][&teamId=…]` |
 | Vercel | GET | `/v13/deployments/{id}` |
 | Vercel | GET | `/v9/projects/{id}/env` (variable **names** only) |
+| Vercel | GET | `/v9/projects/{name}` (`new-project` only, to see whether a name is free) |
+| Vercel | **POST** | `/v11/projects` (`new-project` only, on Golden's confirm) |
 | Supabase | GET | `/v1/projects` |
 | Supabase | GET | `/v1/projects/{ref}/advisors/security` |
 | Supabase | GET | `/v1/projects/{ref}/advisors/performance` |
@@ -334,6 +338,20 @@ a due agent's next job on Home as a pending spec and starts nothing. "Approve an
 (`approve_agent_job`) does both at once, or neither. While an agent's last job is
 unanswered, not started or still being worked on, that turn is skipped, and so are the
 turns it misses while paused.
+
+### New projects
+
+**New project** on Home takes a name and what it should do, and shows what will be made.
+Approve and create then has the `new-project` function make a private GitHub repo with
+`GITHUB_TOKEN_CREATE` and a Vercel project connected to it with `VERCEL_TOKEN_OWN`.
+`begin_new_project` wants the owner with the second factor, so no agent can make one.
+
+Each attempt is a row in `new_projects`. **Both are looked for before they are made**, so
+Try again carries on after a failure and makes nothing twice. A repo or site that is not
+this attempt's own is left alone. When both exist, `settle_new_project` adds the project,
+puts its repo on `agent_repos`, and leaves its first version on Home as a spec to approve.
+
+`GITHUB_TOKEN_CREATE` has one permission, Repository creation, so it cannot change code.
 
 ### Lessons from agents
 

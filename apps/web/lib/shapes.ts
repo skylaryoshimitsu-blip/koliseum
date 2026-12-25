@@ -32,7 +32,7 @@ export interface ApprovalView {
   repo: string | null;
   branch: string | null;
   project: string | null;
-  /** An agent's scheduled job, which one tap approves and starts. */
+  /** An agent's scheduled job or a new project's first version, which one tap approves and starts. */
   scheduled: boolean;
 }
 
@@ -64,6 +64,14 @@ export interface AutomationsData {
 /** An agent, with the job it did last. */
 export interface AgentView extends AgentRow {
   last: TaskAgentRow | null;
+}
+
+/** A new project whose repo and site are not both made. */
+export interface UnfinishedProject {
+  name: string;
+  kind: "zenyra" | "personal";
+  about: string;
+  error: string | null;
 }
 
 export interface AgentsData {

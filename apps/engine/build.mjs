@@ -14,7 +14,7 @@ import { dirname, resolve } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** Source file -> the Supabase function it becomes. */
-const FUNCTIONS = { "main.ts": "engine-tick", "webhook.ts": "webhook-in", "chat.ts": "chat", "start.ts": "agent-start", "pull-request.ts": "pull-request", "lessons.ts": "lessons" };
+const FUNCTIONS = { "main.ts": "engine-tick", "webhook.ts": "webhook-in", "chat.ts": "chat", "start.ts": "agent-start", "pull-request.ts": "pull-request", "lessons.ts": "lessons", "new-project.ts": "new-project" };
 
 for (const [source, name] of Object.entries(FUNCTIONS)) await bundle(source, name);
 
