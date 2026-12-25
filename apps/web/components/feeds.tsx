@@ -14,7 +14,7 @@ function usePager<T>(items: T[], size: number, all: string) {
   const last = Math.max(0, Math.ceil(items.length / size) - 1);
   const page = Math.min(asked, last);
   const pager = items.length > size ? (
-    <div className="mt-3 flex items-center gap-2">
+    <div className="mt-auto flex items-center gap-2 pt-3">
       <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)} className={QUIET}>Back</button>
       {page < last
         ? <button type="button" onClick={() => setPage(page + 1)} className={QUIET}>Next</button>
@@ -25,29 +25,35 @@ function usePager<T>(items: T[], size: number, all: string) {
   return { shown: items.slice(page * size, (page + 1) * size), pager };
 }
 
-export function ActivityCard({ events, project, now }: { events: StoredEvent[]; project?: string; now: string }) {
+/** Side by side both cards are the same size, whatever is in them. */
+const BESIDE = "min-w-0 lg:h-[530px]";
+const LIST = "min-h-0 overflow-y-auto";
+
+export function ActivityCard({ events, project, now, beside = false }: { events: StoredEvent[]; project?: string; now: string; beside?: boolean }) {
   const href = project ? `/activity?project=${project}` : "/activity";
   const { shown, pager } = usePager(events, EVENTS_SHOWN, href);
   return (
-    <Panel title="Live activity" href={href}>
-      <EventList events={shown.map((event) => ({ event }))} now={new Date(now)} />
+    <Panel title="Live activity" href={href} className={beside ? BESIDE : ""}>
+      <div className={LIST}><EventList events={shown.map((event) => ({ event }))} now={new Date(now)} short={beside} /></div>
       {pager}
     </Panel>
   );
 }
 
-export function RunsCard({ runs, project, automationNames, now }: {
-  runs: RunView[]; project?: string; automationNames?: Record<string, string>; now: string;
+export function RunsCard({ runs, project, automationNames, now, beside = false }: {
+  runs: RunView[]; project?: string; automationNames?: Record<string, string>; now: string; beside?: boolean;
 }) {
   const href = project ? `/runs?project=${project}` : "/runs";
   const { shown, pager } = usePager(runs, RUNS_SHOWN, href);
   const stale = runs.filter(({ run }) => run.status === "stale").length;
   return (
     <Panel
-      title="Agent runs" href={href} tone={stale > 0 ? "warn" : "plain"}
+      title="Agent runs" href={href} tone={stale > 0 ? "warn" : "plain"} className={beside ? BESIDE : ""}
       action={stale > 0 ? <span className="text-[12px] text-warn">{stale} stale</span> : null}
     >
-      <RunList runs={shown} automationNames={automationNames} now={new Date(now)} showProject={!project} />
+      <div className={LIST}>
+        <RunList runs={shown} automationNames={automationNames} now={new Date(now)} showProject={!project} short={beside} />
+      </div>
       {pager}
     </Panel>
   );

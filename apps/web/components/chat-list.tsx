@@ -14,11 +14,13 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { chatFolders, type ChatFilter, type ChatListRow, type ChatModelRow } from "@koliseum/core";
 import { moveChats } from "@/app/actions.ts";
 import type { ShellProject } from "./shell.tsx";
-import { FIELD, SOLID, sinceWords } from "./bits.tsx";
+import { QUIET, SOLID, sinceWords } from "./bits.tsx";
 import { FoldIcon } from "./folds.tsx";
 import { chatHref, modelLabel } from "./chat-words.ts";
 
 const TYPING_MS = 300;
+/** The kind of thing being dragged: ids of chats. */
+const DRAGGED = "application/x-koliseum-chats";
 /** How many chats search_chats returns at most. */
 const LIST_LIMIT = 200;
 
@@ -49,12 +51,35 @@ export function ChatList({ rows, filter, projects, models, openId, now, onOpen, 
 
   // The chats ticked to be moved; null while not picking.
   const [picked, setPicked] = useState<Set<string> | null>(null);
+  // The chats the box with projects is open for.
+  const [choosing, setChoosing] = useState<string[]>([]);
+  const chooser = useRef<HTMLDialogElement>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const [moving, move] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const folders = chatFolders(rows, projects);
   const openIn = folders.find((f) => f.rows.some((c) => c.id === openId))?.project?.id;
+  const choose = (chats: string[]) => { setChoosing(chats); chooser.current?.showModal(); };
+  const moveTo = (chats: string[], project: string | null) => {
+    chooser.current?.close();
+    setError(null);
+    setDone(null);
+    const moved = chats.filter((id) => rows.find((c) => c.id === id)?.project_id !== project);
+    const where = projects.find((p) => p.id === project)?.name ?? "No project";
+    move(async () => {
+      const result = moved.length > 0 ? await moveChats(moved, project) : { ok: true };
+      if (result.ok) {
+        setPicked(null);
+        setDone(`Moved ${chats.length === 1 ? "1 chat" : `${chats.length} chats`} to ${where}.`);
+      } else setError(result.error ?? "Could not move them.");
+      router.refresh();
+    });
+  };
   const shared = {
-    filter, projects, models, openId, now, onOpen, picked,
+    filter, projects, models, openId, now, onOpen, picked, onMove: (id: string) => choose([id]),
+    // Dragging a ticked chat takes the other ticked ones along.
+    dragged: (id: string) => (picked?.has(id) ? [...picked] : [id]),
     onPick: (id: string) => setPicked((was) => {
       const next = new Set(was);
       if (!next.delete(id)) next.add(id);
@@ -98,35 +123,41 @@ export function ChatList({ rows, filter, projects, models, openId, now, onOpen, 
         {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
       {picked ? (
-        <MoveBar
-          count={picked.size} projects={projects} moving={moving} onDone={() => { setPicked(null); setError(null); }}
-          onMove={(project) => {
-            setError(null);
-            move(async () => {
-              const result = await moveChats([...picked], project);
-              if (result.ok) setPicked(null); else setError(result.error ?? "Could not move them.");
-              router.refresh();
-            });
-          }}
-        />
+        <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-line p-2.5">
+          <span className="w-full text-[12px] text-muted">{picked.size === 0 ? "Tick the chats to move." : `${picked.size} selected`}</span>
+          <button type="button" disabled={moving || picked.size === 0} onClick={() => choose([...picked])} className={SOLID}>Move to…</button>
+          <button type="button" disabled={moving} onClick={() => setPicked(null)} className={QUIET}>Cancel</button>
+        </div>
       ) : rows.length > 0 ? (
-        <button type="button" onClick={() => setPicked(new Set())} className="self-start bg-transparent px-2 text-[12px] text-muted hover:text-ink">
-          Move chats to a project
-        </button>
+        <button type="button" onClick={() => { setPicked(new Set()); setDone(null); }} className={QUIET}>Select chats to move</button>
       ) : null}
+      <p role="status" className="m-0 px-2 text-[12px] text-good empty:hidden">{moving ? "Moving…" : done}</p>
       {error ? <p role="alert" className="m-0 px-2 text-[12px] text-bad">{error}</p> : null}
       <div aria-busy={searching} className={`flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto ${searching ? "opacity-60" : ""}`}>
         {rows.length === 0 ? (
           <p className="m-0 px-2 text-[13px] text-muted">{filtered ? "No chats match." : "No chats yet."}</p>
         ) : filtered ? rows.map((c) => <Row key={c.id} chat={c} named {...shared} />) : folders.map(({ project, rows: inside }) => (
-          <details key={project?.id ?? "none"} open={project ? project.id === openIn : !openIn} className="flex-none">
+          <details
+            key={project?.id ?? "none"} open={project ? project.id === openIn : !openIn}
+            onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAGGED)) { e.preventDefault(); setOver(project?.id ?? "none"); } }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null); }}
+            onDrop={(e) => {
+              const chats = e.dataTransfer.getData(DRAGGED);
+              if (!chats) return;
+              e.preventDefault();
+              setOver(null);
+              moveTo(chats.split(","), project?.id ?? null);
+            }}
+            className={`flex-none rounded-[8px] ${over === (project?.id ?? "none") ? "bg-card outline-2 outline-accent" : ""}`}
+          >
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-[8px] px-2 py-2 text-[13px] font-semibold hover:bg-card [&::-webkit-details-marker]:hidden">
               <span aria-hidden="true" className="text-faint transition-transform [details[open]_&]:rotate-90">›</span>
-              <span className="min-w-0 truncate">{project?.name ?? "No project"}</span>
+              <span className={`min-w-0 truncate ${inside.length > 0 ? "" : "font-normal text-muted"}`}>{project?.name ?? "No project"}</span>
               {/* Past the limit older chats are missing, so a count would be wrong. */}
               {rows.length < LIST_LIMIT ? <span className="ml-auto text-[11px] font-normal text-faint">{inside.length}</span> : null}
             </summary>
             <div className="mb-1 flex flex-col gap-0.5 pl-2">
+              {inside.length === 0 ? <p className="m-0 px-2.5 py-1.5 text-[12px] text-faint">No chats yet. Press Move on a chat to put it here.</p> : null}
               {inside.map((c) => <Row key={c.id} chat={c} named={false} {...shared} />)}
             </div>
           </details>
@@ -136,12 +167,33 @@ export function ChatList({ rows, filter, projects, models, openId, now, onOpen, 
         ) : null}
       </div>
       <Link href="/chat/import" className="px-2 text-[12px]">Import old chats</Link>
+      <dialog
+        ref={chooser} aria-label="Move to a project" onClick={(e) => { if (e.target === chooser.current) chooser.current.close(); }}
+        className="m-auto max-h-[80dvh] w-[min(380px,calc(100vw-32px))] overflow-y-auto rounded-[14px] border border-line-strong bg-card p-0 text-ink backdrop:bg-black/60"
+      >
+        <div className="flex flex-col gap-1 p-4">
+          <div className="mb-2 flex items-start gap-3">
+            <h2 className="m-0 min-w-0 flex-1 text-[15px] font-semibold [overflow-wrap:anywhere]">
+              Move {choosing.length === 1 ? `“${rows.find((c) => c.id === choosing[0])?.title ?? "this chat"}”` : `${choosing.length} chats`} to
+            </h2>
+            <button type="button" onClick={() => chooser.current?.close()} className={QUIET}>Cancel</button>
+          </div>
+          {[...projects, { id: null, name: "No project" }].map((p) => (
+            <button
+              key={p.id ?? "none"} type="button" onClick={() => moveTo(choosing, p.id)}
+              className="rounded-[8px] bg-transparent px-3 py-2.5 text-left text-[14px] text-ink hover:bg-card-raised"
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+      </dialog>
     </>
   );
 }
 
-/** One chat: a link to it, or a tick box while picking chats to move. */
-function Row({ chat: c, named, filter, projects, models, openId, now, onOpen, picked, onPick }: {
+/** One chat: a link to it and a button to move it, or a tick box while picking several. */
+function Row({ chat: c, named, filter, projects, models, openId, now, onOpen, picked, onPick, onMove, dragged }: {
   chat: ChatListRow;
   /** Says which project it is in; inside a folder that is plain already. */
   named: boolean;
@@ -153,6 +205,9 @@ function Row({ chat: c, named, filter, projects, models, openId, now, onOpen, pi
   onOpen: () => void;
   picked: Set<string> | null;
   onPick: (id: string) => void;
+  onMove: (id: string) => void;
+  /** The chats that go along when this one is dragged. */
+  dragged: (id: string) => string[];
 }) {
   const project = named && !filter.project ? projects.find((p) => p.id === c.project_id)?.name : null;
   const filed = [project, ...c.tags.map((t) => `#${t.replaceAll(" ", "-")}`)].filter(Boolean).join(" ");
@@ -168,46 +223,38 @@ function Row({ chat: c, named, filter, projects, models, openId, now, onOpen, pi
       </span>
     </>
   );
+  const drag = {
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      e.dataTransfer.setData(DRAGGED, dragged(c.id).join(","));
+      e.dataTransfer.effectAllowed = "move";
+    },
+  };
   if (picked) {
     return (
-      <label className="flex cursor-pointer items-start gap-2.5 rounded-[8px] px-2.5 py-2 text-[13px] hover:bg-card">
+      <label {...drag} className="flex cursor-pointer items-start gap-2.5 rounded-[8px] px-2.5 py-2 text-[13px] hover:bg-card">
         <input type="checkbox" checked={picked.has(c.id)} onChange={() => onPick(c.id)} className="mt-0.5 size-4 flex-none accent-accent" />
         <span className="flex min-w-0 flex-col gap-0.5">{words}</span>
       </label>
     );
   }
   return (
-    <Link
-      href={chatHref(`/chat/${c.id}`, filter)}
-      onClick={onOpen}
-      aria-current={c.id === openId ? "page" : undefined}
-      className={`flex flex-col gap-0.5 rounded-[8px] px-2.5 py-2 text-[13px] ${
-        c.id === openId ? "bg-card-raised" : "hover:bg-card"
-      }`}
-    >
-      {words}
-    </Link>
-  );
-}
-
-function MoveBar({ count, projects, moving, onMove, onDone }: {
-  count: number; projects: ShellProject[]; moving: boolean; onMove: (project: string | null) => void; onDone: () => void;
-}) {
-  const [to, setTo] = useState("");
-  return (
-    <div className="flex flex-col gap-2 rounded-[10px] border border-line p-2.5">
-      <span className="text-[12px] text-muted">{count === 0 ? "Tick the chats to move." : `${count} ticked`}</span>
-      <select aria-label="Move to" value={to} onChange={(e) => setTo(e.target.value)} className={`${FIELD} min-w-0`}>
-        <option value="" disabled>Move to…</option>
-        {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        <option value="none">No project</option>
-      </select>
-      <div className="flex gap-2">
-        <button type="button" disabled={moving || count === 0 || to === ""} onClick={() => onMove(to === "none" ? null : to)} className={SOLID}>
-          {moving ? "Moving…" : "Move"}
-        </button>
-        <button type="button" disabled={moving} onClick={onDone} className="bg-transparent px-2 text-[13px] text-muted">Cancel</button>
-      </div>
+    <div {...drag} className={`flex items-start gap-1 rounded-[8px] ${c.id === openId ? "bg-card-raised" : "hover:bg-card"}`}>
+      <Link
+        href={chatHref(`/chat/${c.id}`, filter)}
+        onClick={onOpen}
+        draggable={false}
+        aria-current={c.id === openId ? "page" : undefined}
+        className="flex min-w-0 flex-1 flex-col gap-0.5 px-2.5 py-2 text-[13px]"
+      >
+        {words}
+      </Link>
+      <button
+        type="button" onClick={() => onMove(c.id)} aria-label={`Move ${c.title}`}
+        className="m-1.5 flex-none rounded-[6px] border border-line bg-transparent px-2 py-1 text-[11px] text-muted hover:border-line-strong hover:text-ink"
+      >
+        Move
+      </button>
     </div>
   );
 }

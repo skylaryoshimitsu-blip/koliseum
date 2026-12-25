@@ -22,7 +22,7 @@ import { progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
 import { approveAgentJob, decideApproval } from "@/app/actions.ts";
 import { EventList, Panel, PROVIDER_LABEL, sinceWords } from "./bits.tsx";
 import { ActivityCard, RunsCard } from "./feeds.tsx";
-import { MorningBrief } from "./morning-brief.tsx";
+import { MorningBrief, SideTabs } from "./side-tabs.tsx";
 import { ProjectCards } from "./projects.tsx";
 import { Lessons } from "./lessons.tsx";
 import { Spend, Today } from "./today-spend.tsx";
@@ -117,8 +117,6 @@ export function Home({ data, now, email, signedInAt }: {
           ) : null}
           <Lessons changed={data.events.find((e) => e.type.startsWith("pull_request."))?.id ?? null} />
 
-          <Today schedule={data.schedule} tasks={data.tasks} at={at} />
-
           {groups.length > 0 ? (
             <UnassignedTray
               groups={groups}
@@ -146,11 +144,16 @@ export function Home({ data, now, email, signedInAt }: {
             {cards.length > active.length ? <p className="mt-3 mb-0 text-[13px]"><Link href="/projects">All {cards.length} projects</Link></p> : null}
           </section>
 
-          <ActivityCard events={data.events} now={now} />
-          <RunsCard runs={runs} automationNames={data.automationNames} now={now} />
+          <div className="grid gap-5 lg:grid-cols-2">
+            <ActivityCard events={data.events} now={now} beside />
+            <RunsCard runs={runs} automationNames={data.automationNames} now={now} beside />
+          </div>
         </>
       )}
-      {data.brief ? <MorningBrief brief={data.brief} signedInAt={signedInAt} at={at} /> : null}
+      <SideTabs>
+        {data.brief ? <MorningBrief brief={data.brief} signedInAt={signedInAt} at={at} /> : null}
+        <Today schedule={data.schedule} tasks={data.tasks} at={at} />
+      </SideTabs>
     </div>
   );
 }

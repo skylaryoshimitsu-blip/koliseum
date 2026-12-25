@@ -6,7 +6,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { todayView, type ScheduledAgent, type TodayTask } from "@koliseum/core";
 import type { AiSpend } from "@/lib/shapes.ts";
-import { clockWords, Panel } from "./bits.tsx";
+import { clockWords } from "./bits.tsx";
+import { SideTab } from "./side-tabs.tsx";
 
 const TIME_ZONE = "Asia/Manila";
 const FINISHED_SHOWN = 5;
@@ -18,7 +19,7 @@ export function Today({ schedule, tasks, at }: { schedule: ScheduledAgent[]; tas
   const { due, working, finished, next } = todayView(schedule, tasks, at);
   const quiet = due.length + working.length + finished.length === 0;
   return (
-    <Panel title="Today">
+    <SideTab title="Today" count={due.length + working.length + finished.length}>
       {quiet ? <p className="m-0 text-[13px] text-muted">Nothing scheduled, in progress or finished today.</p> : null}
       <div className="flex flex-col gap-3">
         <Group title="Scheduled">
@@ -36,7 +37,7 @@ export function Today({ schedule, tasks, at }: { schedule: ScheduledAgent[]; tas
           Next agent job: <Link href="/agents">{next.name}</Link>, {LATER.format(new Date(next.next_run_at!))}
         </p>
       ) : null}
-    </Panel>
+    </SideTab>
   );
 }
 
