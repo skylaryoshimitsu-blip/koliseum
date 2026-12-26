@@ -15,5 +15,6 @@ export type { MergeResult, PullView, TaskPull } from "./agent/pull-request.ts";
 export type { NewProjectPlan, NewProjectResult } from "./agent/new-project.ts";
 export { AGENT_INSTRUCTIONS } from "./agent/instructions.ts";
 export type { ApplyResult, DatabaseView } from "./agent/database-changes.ts";
-export type { GoLiveRun, GoLiveSql, GoLiveView } from "./agent/go-live.ts";
+export type { GoLiveRun, GoLiveSql, GoLiveView, LookFor } from "./agent/go-live.ts";
+export type { CheckResult, LiveCheck } from "./agent/live-check.ts";
 export type { LessonResult, LessonView } from "./agent/lessons.ts";

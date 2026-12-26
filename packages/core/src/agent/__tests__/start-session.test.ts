@@ -66,7 +66,7 @@ describe("taskText", () => {
     expect(text).toMatch(/^Repo: me\/bakery\nTask: Opening hours\n/);
     expect(text).toMatch(/\n\nShow the hours\.$/);
     // go-live.ts reads these lines back.
-    for (const [line, turn] of [["before the merge", "before"], ["after the merge", "after"], ["not run", "never"]] as const) {
+    for (const [line, turn] of [["before the merge", "before"], ["after the merge", "after"], ["check: Every item on the menu has a price", "check"], ["not run", "never"]] as const) {
       expect(text).toContain(`\n-- Go live: ${line}\n`);
       expect(turnOf(`-- Go live: ${line}\nselect 1;`)).toBe(turn);
     }

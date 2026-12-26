@@ -1,12 +1,14 @@
 /**
  * The Go live button: what a pull request would do to the live site and its database,
- * in order, and doing exactly that once the owner has tapped.
+ * in order, and doing exactly that once the owner has tapped. Checking it afterwards
+ * is in live-check.ts.
  *
  * An agent says in the first line of each SQL file when it runs (SQL_TEXT in
  * start-session.ts). A file that doesn't say is never guessed at.
  */
 
 import { HttpClient } from "../adapters/impl/http.ts";
+import { endsItself, type LiveCheck } from "./live-check.ts";
 import {
   appliedNames, applyOne, DatabaseError, deletes, githubOf, readFile, UNREAD, type DatabaseChange, type DatabaseDeps,
 } from "./database-changes.ts";
@@ -16,7 +18,10 @@ import { API, HEADERS, mergePull, readPull, type MergeResult, type PullView, typ
 export type Turn = "before" | "after";
 
 export interface GoLiveSql extends DatabaseChange {
-  when: Turn;
+  /** Check SQL runs last, in live-check.ts, and changes nothing. */
+  when: Turn | "check";
+  /** What it checks, in the agent's words. */
+  says?: string;
   /** The database has it already, so it is skipped. */
   applied: boolean;
 }
@@ -24,6 +29,8 @@ export interface GoLiveSql extends DatabaseChange {
 export interface GoLivePlan {
   /** What runs, in order. */
   sql: GoLiveSql[];
+  /** What to look for on the live site. */
+  site: LookFor[];
   /** SQL files in the pull request that do not run. */
   left: string[];
   /** Why it cannot go live from here. */
@@ -32,11 +39,14 @@ export interface GoLivePlan {
   ask: string | null;
 }
 
+/** One page of the live site, and what it should show. */
+export interface LookFor { path: string; says: string }
+
 /** One tap on Go live, as it is stored. */
 export interface GoLiveRun {
   id: string;
   head_sha: string;
-  files: { name: string; sha: string; when: Turn }[];
+  files: { name: string; sha: string; when: GoLiveSql["when"] }[];
   run_at: string;
   state: "scheduled" | "running" | "live" | "stopped";
   step: "before" | "merge" | "deploy" | "after";
@@ -46,6 +56,8 @@ export interface GoLiveRun {
   finished_at: string | null;
   /** How each file that was sent to the database ended. */
   changes: Record<string, "applying" | "applied" | "refused" | "unclear">;
+  /** The last check that it worked. Null when there was nothing to check. */
+  check: LiveCheck | null;
 }
 
 export interface GoLiveView {
@@ -55,13 +67,20 @@ export interface GoLiveView {
   run: GoLiveRun | null;
 }
 
-const FIRST_LINE = /^\uFEFF?\s*--\s*go live:\s*(before|after|not run)\b/i;
+const FIRST_LINE = /^\uFEFF?\s*--\s*go live:\s*(before|after|not run|check)\b[: \t]*(.*)/i;
 
 /** When a SQL file runs, by its first line, or null when it does not say. */
-export function turnOf(sql: string): Turn | "never" | null {
+export function turnOf(sql: string): GoLiveSql["when"] | "never" | null {
   const said = FIRST_LINE.exec(sql)?.[1]?.toLowerCase();
-  return said === "before" || said === "after" ? said : said ? "never" : null;
+  return said === "before" || said === "after" || said === "check" ? said : said ? "never" : null;
 }
+
+const SITE_LINE = /^\s*(?:[-*]\s+)?\**live check:\**\s*`?(\/[^\s`]{0,200})`?\s+(.{1,200})/i;
+const SITE_LINES = 5;
+
+/** What an agent wrote in its pull request to look for: "Live check: /menu shows the Easter section". */
+export const siteLines = (text: string | null): LookFor[] => (text ?? "").split("\n")
+  .flatMap((line) => { const m = SITE_LINE.exec(line.trimEnd()); return m ? [{ path: m[1]!, says: m[2]! }] : []; }).slice(0, SITE_LINES);
 
 export interface PlanTarget {
   repo: string;
@@ -72,7 +91,7 @@ export interface PlanTarget {
   applied: { name: string; sha: string }[];
 }
 
-const NONE = { sql: [], left: [], problem: null, ask: null };
+const NONE = { sql: [], site: [], left: [], problem: null, ask: null };
 const PAGE = 100;
 
 export async function readPlan(
@@ -93,6 +112,9 @@ export async function readPlan(
     });
   if (!mayMerge) return no(`GITHUB_TOKEN_MERGE is not allowed in ${repo}.`);
 
+  const { body } = await github.getJson<{ body: string | null }>(`${API}/repos/${repo}/pulls/${number}`, deps.signal)
+    .catch(() => { throw new DatabaseError(UNREAD); });
+  const site = siteLines(body);
   const files: { filename: string; status: string; sha: string }[] = [];
   for (let page = 1; files.length < changedFiles; page++) {
     const some = await github.getJson<typeof files>(`${API}/repos/${repo}/pulls/${number}/files?per_page=${PAGE}&page=${page}`, deps.signal)
@@ -115,33 +137,43 @@ export async function readPlan(
   const silent = read.filter((f) => f.turn === null).map((f) => f.path);
   if (silent.length > 0) {
     return no(`The agent did not say when this SQL runs: ${list(silent)}.`,
-      `Say when each of these SQL files runs, in its first line, and change nothing else: ${list(silent)}. Use "-- Go live: before the merge", "-- Go live: after the merge" or "-- Go live: not run".`, { left });
+      `Say when each of these SQL files runs, in its first line, and change nothing else: ${list(silent)}. Use "-- Go live: before the merge", "-- Go live: after the merge", "-- Go live: check: what it checks" or "-- Go live: not run".`, { left });
   }
-  const runs = read.flatMap(({ turn, ...f }) => turn === "before" || turn === "after" ? [{ ...f, when: turn as Turn }] : [])
-    .sort((a, b) => Number(a.when === "after") - Number(b.when === "after"));
-  const plan = (applied: Set<string>) => runs.map(({ name, sha, sql, when }) => ({ name, sha, sql, when, deletes: deletes(sql), applied: applied.has(name) }));
-  if (runs.length === 0) return { ...NONE, left };
+  const order = ["before", "after", "check"];
+  const runs = read.flatMap(({ turn, ...f }) => turn === null || turn === "never" ? [] : [{ ...f, when: turn }])
+    .sort((a, b) => order.indexOf(a.when) - order.indexOf(b.when));
+  // Check SQL is taken back after it ran, so it deletes nothing and is never in the history.
+  const plan = (applied: Set<string>) => runs.map(({ name, sha, sql, when }): GoLiveSql => when === "check"
+    ? { name, sha, sql, when, says: FIRST_LINE.exec(sql)?.[2]?.trim().slice(0, 200) || undefined, deletes: false, applied: false }
+    : { name, sha, sql, when, deletes: deletes(sql), applied: applied.has(name) });
+  if (runs.length === 0) return { ...NONE, site, left };
+
+  const ending = runs.filter((f) => f.when === "check" && endsItself(f.sql)).map((f) => f.path);
+  if (ending.length > 0) {
+    return no(`This check could change the database: ${list(ending)}.`,
+      `Take BEGIN, COMMIT, ROLLBACK and SET out of these check files, so that Koliseum can take back whatever they do: ${list(ending)}.`, { left });
+  }
 
   const twice = runs.filter((f, i) => runs.some((o, j) => j !== i && o.name === f.name)).map((f) => f.path);
   if (twice.length > 0) {
-    return no(`These SQL files share a name: ${list(twice)}.`, `Give each of these SQL files its own name: ${list(twice)}.`, { sql: plan(new Set()), left });
+    return no(`These SQL files share a name: ${list(twice)}.`, `Give each of these SQL files its own name: ${list(twice)}.`, { sql: plan(new Set()), site, left });
   }
-  if ("problem" in database) return no(database.problem, null, { sql: plan(new Set()), left });
-  if (!deps.applyToken) return no(`Koliseum has no key for this database yet. It needs ${database.key}.`, null, { sql: plan(new Set()), left });
+  if ("problem" in database) return no(database.problem, null, { sql: plan(new Set()), site, left });
+  if (!deps.applyToken) return no(`Koliseum has no key for this database yet. It needs ${database.key}.`, null, { sql: plan(new Set()), site, left });
   let history: Set<string>;
   try {
     history = await appliedNames(database.id, { applyToken: deps.applyToken, applyTokenName: database.key, fetch: deps.fetch, signal: deps.signal });
   } catch (error) {
-    if (error instanceof DatabaseError) return no(error.message, null, { sql: plan(new Set()), left });
+    if (error instanceof DatabaseError) return no(error.message, null, { sql: plan(new Set()), site, left });
     throw error;
   }
   const sql = plan(history);
   const edited = sql.filter((f) => f.applied && target.applied.some((a) => a.name === f.name && a.sha !== f.sha)).map((f) => f.name);
   if (edited.length > 0) {
     return no(`This SQL already ran and was changed since: ${list(edited)}.`,
-      `This SQL already ran on the live database, so a change to it does nothing: ${list(edited)}. Put the file back as it was, and put the change in a new file.`, { sql, left });
+      `This SQL already ran on the live database, so a change to it does nothing: ${list(edited)}. Put the file back as it was, and put the change in a new file.`, { sql, site, left });
   }
-  return { sql, left, problem: null, ask: null };
+  return { sql, site, left, problem: null, ask: null };
 }
 
 /** Whether what was on the page is still what would run. */
@@ -156,7 +188,7 @@ export interface GoLiveJob {
   number: number;
   head_sha: string;
   database_id: string | null;
-  files: { name: string; sha: string; when: Turn }[];
+  files: GoLiveRun["files"];
   step: GoLiveRun["step"];
   step_at: string;
   /** An agent is working on the task again. */

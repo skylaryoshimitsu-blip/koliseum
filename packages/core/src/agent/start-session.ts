@@ -31,13 +31,17 @@ export function taskText({ repo, title, spec, changes, pull_url, files = [] }: A
     `The approved spec it was built from, for reference:\n${spec ?? "(none was written down)"}`;
 }
 
-/** What the Go live button goes by. go-live.ts reads the first line, so change both together. */
+/** What the Go live button goes by. go-live.ts reads the first line and "Live check:", so change both together. */
 const SQL_TEXT = `
 If this needs SQL on the live database, never run it. Add each piece as its own new .sql file, where this repo keeps them. After you finish, Koliseum runs them in the order of their names when Golden taps Go live. The first line of each must be one of:
 -- Go live: before the merge
 -- Go live: after the merge
+-- Go live: check: Every item on the menu has a price
 -- Go live: not run
-"Before" SQL runs while the old code is still live, so the old code must keep working with it. "After" SQL runs once the new code is live. "Not run" is for checks and helpers. Give each file a new, unique name, leave out BEGIN and COMMIT, and never edit a file that already ran.
+"Before" SQL runs while the old code is still live, so the old code must keep working with it. "After" SQL runs once the new code is live. "Not run" is for helpers. Give each file a new, unique name, leave out BEGIN and COMMIT, and never edit a file that already ran.
+If it changes data on the live database, also add one "check" file that proves the data is right. Put it outside the migrations folder, and after "check:" say in plain words what it proves. Koliseum runs it once everything is live and takes back whatever it did. It only reads, in a DO block that does RAISE EXCEPTION with a plain sentence when something is wrong and nothing when all is well, without BEGIN; COMMIT, ROLLBACK or SET.
+If it changes what a live site shows, say in the pull request's description what to look for there, in up to 5 lines like this one. An agent looks at them once it is live:
+Live check: /menu shows every item with its price
 `;
 
 const filesText = (files: NonNullable<AgentTask["files"]>) => `

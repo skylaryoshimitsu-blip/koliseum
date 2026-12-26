@@ -183,10 +183,18 @@ export async function changeGoLive(goLive: string, how: "cancel_go_live" | "go_l
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
-/** Gives what stopped it to an agent; says which task that agent works on. */
-export async function fixGoLive(goLive: string): Promise<ActionResult & { task?: string }> {
+/** After a check of what is live: look again, or take it as it is. */
+export async function settleLive(goLive: string, how: "check_go_live_again" | "accept_go_live"): Promise<ActionResult> {
+  if (!["check_go_live_again", "accept_go_live"].includes(how)) return { ok: false };
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("fix_go_live", { go_live: goLive });
+  const { error } = await supabase.rpc(how, { go_live: goLive });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+/** Gives what stopped it, or what a check found, to an agent; says which task that agent works on. */
+export async function fixGoLive(goLive: string, live = false): Promise<ActionResult & { task?: string }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc(live ? "fix_live" : "fix_go_live", { go_live: goLive });
   if (error) return { ok: false, error: error.message };
   revalidatePath("/");
   return { ok: true, task: data as string };

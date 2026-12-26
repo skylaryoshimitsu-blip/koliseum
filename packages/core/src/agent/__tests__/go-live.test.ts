@@ -16,6 +16,7 @@ interface World {
   state?: "open" | "closed";
   merged?: boolean;
   mergeable?: boolean | null;
+  body?: string;
   /** The production deploy, by how often it was asked. */
   deploy?: string[];
 }
@@ -50,7 +51,7 @@ function world(w: World = {}) {
     }
     if (path.includes("/git/blobs/")) return json({ content: Buffer.from(files.find((f) => path.endsWith(shaOf(f.path)))!.sql).toString("base64") });
     if (path.endsWith("/pulls/7")) {
-      return json({ number: 7, title: "Bake", html_url: "u", state: merged ? "closed" : w.state ?? "open", merged, merge_commit_sha: merged ? H("b") : null,
+      return json({ number: 7, title: "Bake", body: w.body ?? null, html_url: "u", state: merged ? "closed" : w.state ?? "open", merged, merge_commit_sha: merged ? H("b") : null,
         draft: false, mergeable: w.mergeable === undefined ? true : w.mergeable, changed_files: files.length, additions: 1, deletions: 1,
         head: { sha: w.head ?? H("a") }, base: { ref: "main", repo: { default_branch: "main" } } });
     }
@@ -71,7 +72,7 @@ const plan = (w: World, over: Partial<PlanTarget> = {}, keys: { applyToken?: str
 describe("turnOf", () => {
   it.each([
     ["-- Go live: before the merge\nselect 1", "before"], ["--go live: AFTER the merge", "after"], ["\n-- Go live: not run", "never"],
-    ["select 1; -- Go live: before the merge", null], ["-- a note\n-- Go live: before the merge", null], ["-- Go live: whenever", null], ["", null],
+    ["select 1; -- Go live: before the merge", null], ["-- a note\n-- Go live: before the merge", null], ["-- Go live: check: All is well", "check"], ["-- Go live: whenever", null], ["", null],
   ])("%j is %s", (sql, turn) => expect(turnOf(sql)).toBe(turn));
 });
 
@@ -86,8 +87,16 @@ describe("readPlan", () => {
     expect(p).toMatchObject({ problem: null, ask: null });
     expect(p.left.sort()).toEqual(["schema.sql", "sql/check.sql"]);
   });
+  it("puts the checks last, with what they prove and what to look for", async () => {
+    const check = { path: "checks/a.sql", sql: "-- Go live: check: Old rows are gone\ndo $$ begin delete from x; end $$;" };
+    const p = await plan({ files: [check, ...files], history: ["a"], body: "Bakes.\nLive check: /menu shows bread" });
+    expect(p.sql.map((f) => [f.name, f.when, f.deletes, f.applied, f.says])).toEqual([
+      ["1_add", "before", false, false, undefined], ["2_clean", "after", true, false, undefined], ["a", "check", false, false, "Old rows are gone"]]);
+    expect(p.site).toEqual([{ path: "/menu", says: "shows bread" }]);
+    expect(await plan({ files: [{ ...check, sql: `${check.sql}\ncommit;` }] })).toMatchObject({ problem: expect.stringMatching(/could change the database: checks\/a.sql/), ask: expect.any(String) });
+  });
   it("needs no database without SQL", async () => {
-    expect(await plan({ files: [{ path: "a.ts", sql: "" }] }, { database: { problem: "None." } }, {})).toEqual({ sql: [], left: [], problem: null, ask: null });
+    expect(await plan({ files: [{ path: "a.ts", sql: "" }] }, { database: { problem: "None." } }, {})).toEqual({ sql: [], site: [], left: [], problem: null, ask: null });
   });
   it("never guesses when SQL runs: an agent is asked", async () => {
     const p = await plan({ files: [{ path: "sql/a.sql", sql: "drop table x;" }] });
@@ -195,6 +204,10 @@ describe("runGoLive", () => {
     expect(ran.settled[0]).toEqual(["c1", "applied"]);
     expect((await go({ apply: { "1_add": "dropped" } })).last).toMatchObject({ state: "stopped", error: expect.stringMatching(/did not confirm/) });
     expect((await go({ apply: { "1_add": "lost" } })).did).toEqual(["1_add", "MERGE", "2_fill"]);
+  });
+  it("leaves check SQL for afterwards", async () => {
+    const check = { name: "a", sha: H("d"), when: "check" as const };
+    expect((await go({}, { files: [...job.files, check] })).did).toEqual(["1_add", "MERGE", "2_fill"]);
   });
   it("needs no database when there is no SQL", async () => {
     expect((await go({ files: [] }, { files: [], database_id: null }, undefined)).did).toEqual(["MERGE"]);
