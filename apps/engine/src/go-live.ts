@@ -1,9 +1,11 @@
 /**
- * go-live — puts a task's work live: its SQL, its code and the deploy, in order.
+ * go-live — puts a task's work live: its SQL, its code and the deploy, in order. Then
+ * checks that it worked, and starts the agent that looks at the site.
  *
  *   POST /go-live   { approval, url }                                   -> GoLiveView
  *   POST /go-live   { approval, url, start: { sha, files, at } }        -> { id }
  *   POST /go-live   { go_live }   from the database, with x-engine-secret
+ *   POST /go-live   { check }     the same, once it is live
  *
  * The first two carry the owner's own sign-in, which the database checks: only the
  * owner with the second factor can look or tap. The tap is stored with the commit and
@@ -20,7 +22,9 @@ import { DatabaseError } from "../../../packages/core/src/agent/database-changes
 import {
   readPlan, runGoLive, samePlan, type GoLiveJob, type GoLiveRun, type GoLiveView, type PlanTarget,
 } from "../../../packages/core/src/agent/go-live.ts";
+import { lookText, runLiveCheck, type LiveCheckJob } from "../../../packages/core/src/agent/live-check.ts";
 import { readPull } from "../../../packages/core/src/agent/pull-request.ts";
+import { startSession } from "../../../packages/core/src/agent/start-session.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
@@ -68,13 +72,29 @@ Deno.serve(async (req: Request): Promise<Response> => {
   };
 
   const body = (await req.json().catch(() => null)) as {
-    go_live?: unknown; approval?: unknown; url?: unknown; start?: { sha?: unknown; files?: unknown; at?: unknown };
+    go_live?: unknown; check?: unknown; approval?: unknown; url?: unknown; start?: { sha?: unknown; files?: unknown; at?: unknown };
   } | null;
 
   const secret = req.headers.get("x-engine-secret");
   if (secret !== null) {
     const matches = await rpc("engine_tick_secret_matches", { candidate: secret });
     if (!matches.ok || (await matches.json()) !== true) return refuse(401, "bad x-engine-secret");
+    if (typeof body?.check === "string" && UUID.test(body.check)) {
+      const check = body.check, job = await ask<(LiveCheckJob & { key: string | null }) | null>("claim_go_live_check", { go_live_check: check });
+      if (!job) return json(200, { nothing: true });
+      const work = (async () => {
+        const results = await runLiveCheck(job, { githubToken, applyToken: keyOf(job.key), applyTokenName: job.key ?? undefined });
+        // Asked once: a second answer would be no, and nobody would look. The database gives up on it by itself.
+        if (!await ask<boolean>("save_go_live_check", { go_live_check: check, results })) return;
+        const fireUrl = env("AGENT_BUILDER_FIRE_URL"), token = env("AGENT_BUILDER_TOKEN");
+        const agent = fireUrl && token ? await startSession({ fireUrl, token, task: lookText(job) })
+          : { ok: false as const, error: "AGENT_BUILDER_FIRE_URL or AGENT_BUILDER_TOKEN is not saved" };
+        console.log(`go-live: check ${check} ${agent.ok ? `started ${agent.sessionId}` : agent.error}`);
+        await keep("save_go_live_look", { go_live_check: check, ...(agent.ok ? { session_id: agent.sessionId, session_url: agent.sessionUrl } : { error: agent.error }) });
+      })().catch((error) => console.log(`go-live: check ${check}: ${error instanceof Error ? error.message : "failed"}`));
+      EdgeRuntime.waitUntil(work);
+      return json(202, { started: true });
+    }
     const id = body?.go_live;
     if (typeof id !== "string" || !UUID.test(id)) return refuse(400, "go_live is missing");
     const job = await ask<(GoLiveJob & { key: string | null }) | null>("claim_go_live", { go_live: id });
@@ -137,6 +157,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const id = await asOwner<string>("begin_go_live", {
       ...target, sha: start.sha, at: start.at ?? null,
       files: plan!.sql.filter((f) => !f.applied).map(({ name, sha, when }) => ({ name, sha, when })),
+      site: plan!.site,
     });
     return id instanceof Response ? id : json(200, { id });
   } catch (error) {

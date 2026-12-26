@@ -42,8 +42,8 @@ export type NoticeKind = "approvals" | "agents" | "alerts" | "reports" | "lesson
 export const NOTICE_KINDS: { kind: NoticeKind; label: string; about: string }[] = [
   { kind: "approvals", label: "Approvals", about: "Something needs your approval. It always shows on Home." },
   { kind: "agents", label: "Agent finished", about: "A session ended, failed or was stopped" },
-  { kind: "alerts", label: "Problems", about: "Failed deploys, stuck agents, critical database warnings, and checks or automations that went wrong" },
-  { kind: "reports", label: "Reports", about: "Work reports, the morning brief and the weekly report" },
+  { kind: "alerts", label: "Problems", about: "Failed deploys, a check of the live site that found something wrong, stuck agents, critical database warnings, and checks or automations that went wrong" },
+  { kind: "reports", label: "Reports", about: "Work reports, checks after going live, the morning brief and the weekly report" },
   { kind: "lessons", label: "Lessons", about: "A new lesson to approve or reject" },
   { kind: "log", label: "Session log", about: "Sessions starting, commits, pushes, plans and proof" },
 ];
@@ -54,6 +54,7 @@ export const REPORT_KINDS: Record<string, string> = {
   "morning.brief": "Morning brief",
   "database.check": "Database check",
   "deploy.triage": "Failed deploy",
+  "live.check": "Live check",
 };
 
 /** The repos or projects a work report covers, from its summary "a, b: 1 PR, 2 commits". */

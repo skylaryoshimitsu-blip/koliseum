@@ -5,11 +5,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import type { GoLiveRun, GoLiveSql, GoLiveView } from "@koliseum/core";
+import type { GoLiveRun, GoLiveSql, GoLiveView, LiveCheck, LookFor } from "@koliseum/core";
 import { AskForChanges } from "./ask-for-changes.tsx";
 import { FIELD, Panel, QUIET, SOLID } from "./bits.tsx";
 import { Landed, type PullProps } from "./task.tsx";
-import { changeGoLive, fixGoLive, requestChanges } from "@/app/actions.ts";
+import { changeGoLive, fixGoLive, requestChanges, settleLive } from "@/app/actions.ts";
 import { callFunction, wordsOf } from "@/lib/call-function.ts";
 
 const TIME_ZONE = "Asia/Manila";
@@ -50,7 +50,7 @@ function Sql({ file }: { file: GoLiveSql }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="mt-0.5">
-      <span title={file.name}>{nameWords(file.name)}</span>{" · "}
+      <span title={file.name}>{file.says ? `The data: ${file.says}` : nameWords(file.name)}</span>{" · "}
       {file.applied ? <span className="text-good">Already in the database. </span> : null}
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-accent">
         {open ? "Hide the SQL" : "Show the SQL"}
@@ -89,6 +89,7 @@ export function GoLive({ approval, url, number, busy, finished, unsent, onceMerg
   const pull = view?.pull ?? null, run = view?.run ?? null, plan = view?.plan ?? null;
   const every = !view || run?.state === "running" ? 4_000
     : run?.state === "scheduled" ? (Date.parse(run.run_at) - lookedAt < 60_000 ? 4_000 : 30_000)
+    : run?.check?.state === "checking" ? 4_000 : run?.check?.state === "looking" ? 15_000
     : pull?.waiting || (pull?.live?.state === "building" && !run) ? 8_000 : null;
   useEffect(() => {
     if (looks > 0 && (!every || error || doing || step !== "look" || looks >= LOOKS)) return;
@@ -141,17 +142,46 @@ export function GoLive({ approval, url, number, busy, finished, unsent, onceMerg
   if (run && (run.state !== "stopped" || pull.state !== "open" || pull.headSha === run.head_sha)) {
     const site = run.live_url ? <a href={run.live_url} target="_blank" rel="noreferrer">Open the live site</a> : null;
     if (run.state === "live") {
-      return card(`Live since ${timeWords(run.finished_at!)}`, <p role="status" className="m-0 text-muted">
-        {run.files.length > 0 ? `${count(run.files.length, "database change")} applied, new code is up.` : "New code is up."}
-        <span className="mt-1 flex flex-wrap gap-x-4">{site}{onGitHub}</span>
-      </p>);
+      const changed = run.files.filter((f) => f.when !== "check").length;
+      const up = changed > 0 ? `${count(changed, "database change")} applied, new code is up.` : "New code is up.";
+      const links = <p className="m-0 flex flex-wrap gap-x-4">{site}{onGitHub}</p>;
+      const { check } = run;
+      if (!check) return card(`Live since ${timeWords(run.finished_at!)}`, <><p role="status" className="m-0 text-muted">{up}</p>{links}</>);
+      const checking = check.state === "checking" || check.state === "looking";
+      return card(CHECKED[check.state] ?? `Live since ${timeWords(run.finished_at!)}. Checking it now.`, <>
+        <p role="status" className="m-0 text-muted">
+          {up} {checking ? "You can close this page." : `Checked ${timeWords(check.finished_at!)}.`}
+        </p>
+        <Checked check={check} sql={run.files.some((f) => f.when === "check")} site={!!run.live_url} />
+        {says}
+        {check.fix_id ? <p className="m-0">An agent is fixing this. <Link href={`/tasks/${check.fix_id}`}>See it</Link></p>
+          : check.state === "wrong" || check.state === "partly" ? (
+          <div className="flex flex-wrap gap-2">
+            {check.state === "wrong" ? (
+              <button
+                type="button" disabled={!!doing} className={SOLID}
+                onClick={() => act("fix", async () => {
+                  const result = await fixGoLive(run.id, true);
+                  if (result.task) router.push(`/tasks/${result.task}`);
+                  return result;
+                })}
+              >
+                {doing === "fix" ? "Sending…" : "Send to an agent to fix"}
+              </button>
+            ) : null}
+            <button type="button" disabled={!!doing} className={QUIET} onClick={() => act("check", () => settleLive(run.id, "check_go_live_again"))}>{doing === "check" ? "Starting…" : "Check again"}</button>
+            {check.state === "wrong" ? <button type="button" disabled={!!doing} className={QUIET} onClick={() => act("fine", () => settleLive(run.id, "accept_go_live"))}>{doing === "fine" ? "Saving…" : "It\u2019s fine"}</button> : null}
+          </div>
+        ) : null}
+        {links}
+      </>);
     }
     if (run.state === "scheduled" && Date.parse(run.run_at) > lookedAt) {
       return card(`Goes live ${DAY.format(new Date(run.run_at))} at ${CLOCK.format(new Date(run.run_at))}`, <>
         <p role="status" className="m-0 text-muted">
           You don&apos;t need to be here. Only what you saw will run: if the code or the SQL changes before then, it stops and tells you.
         </p>
-        {plan ? <Steps plan={plan.sql} files={pull.changedFiles} link={onGitHub} /> : null}
+        {plan ? <Steps plan={plan.sql} site={plan.site} files={pull.changedFiles} link={onGitHub} /> : null}
         {says}
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={!!doing} onClick={() => change("go_live_now")} className={QUIET}>{doing === "go_live_now" ? "Starting…" : "Go live now"}</button>
@@ -217,7 +247,7 @@ export function GoLive({ approval, url, number, busy, finished, unsent, onceMerg
   }
 
   const ready = !busy && !pull.blocked && !pull.waiting && !plan.problem;
-  const sql = plan.sql.filter((f) => !f.applied), deleting = sql.some((f) => f.deletes);
+  const sql = plan.sql.filter((f) => !f.applied && f.when !== "check"), deleting = sql.some((f) => f.deletes);
   const passed = pull.checks.length > 0 ? "Checks passed." : "It has no checks.";
   const go = (at: string | null) => {
     setAt(at);
@@ -235,7 +265,7 @@ export function GoLive({ approval, url, number, busy, finished, unsent, onceMerg
         : pull.blocked || plan.problem ? <p className="mt-1 mb-0 text-bad [overflow-wrap:anywhere]">{pull.blocked ?? plan.problem}</p>
         : pull.waiting ? <p className="mt-1 mb-0 text-muted">{pull.waiting}</p> : null}
     </div>
-    <Steps plan={plan.sql} files={pull.changedFiles} link={onGitHub} />
+    <Steps plan={plan.sql} site={plan.site} files={pull.changedFiles} link={onGitHub} />
     {plan.left.length > 0 ? <p className="m-0 text-[12px] text-muted [overflow-wrap:anywhere]">SQL files that do not run: {plan.left.join(", ")}.</p> : null}
     {says}
     {step === "changes" ? <AskForChanges approval={approval} url={url} number={number} unsent={unsent} onCancel={() => setStep("look")} /> : null}
@@ -285,13 +315,43 @@ export function GoLive({ approval, url, number, busy, finished, unsent, onceMerg
   </>);
 }
 
+const CHECKED: Partial<Record<LiveCheck["state"], string>> = {
+  right: "Live and checked", partly: "Live, but not fully checked", wrong: "Live, but something is wrong", fine: "Live. You said it\u2019s fine.",
+};
+
+/** What was checked once it was live, and what still is. */
+function Checked({ check, sql, site }: { check: LiveCheck; sql: boolean; site: boolean }) {
+  const { state, results, report } = check;
+  const saw = state === "right" ? "done" : state === "partly" ? "next" : "bad";
+  return (
+    <ol className="m-0 w-full list-none p-0">
+      {results.map((r, i) => (
+        <Step key={i} how={r.ok ? "done" : r.ok === null ? "next" : "bad"} mark={r.ok ? "✓" : r.ok === null ? "–" : "✕"} title={r.ok === null ? `Not checked: ${r.what}` : r.what}>{r.said}</Step>
+      ))}
+      {state === "checking" ? <Step how="now" mark="●" title={site ? "Opening the site" : "Checking the data"}>{site && sql ? "And checking the data" : null}</Step> : null}
+      {state === "looking" ? (
+        <Step how="now" mark="●" title="An agent is looking at the site">
+          On a phone size and a computer size. {check.session_url ? <a href={check.session_url} target="_blank" rel="noreferrer">Open Claude Code</a> : null}
+        </Step>
+      ) : null}
+      {report ? <Step how={saw} mark={saw === "done" ? "✓" : saw === "bad" ? "✕" : "–"} title={check.session_url ? "What the agent saw" : "Not looked at"}><span className="whitespace-pre-line">{report}</span></Step> : null}
+    </ol>
+  );
+}
+
 /** What going live does, in order. */
-function Steps({ plan, files, link }: { plan: GoLiveSql[]; files: number; link: ReactNode }) {
+function Steps({ plan, site, files, link }: { plan: GoLiveSql[]; site: LookFor[]; files: number; link: ReactNode }) {
   const steps: { title: string; body: ReactNode }[] = [{ title: "New code", body: <>{count(files, "file")} changed. {link}</> }];
   const of = (when: GoLiveSql["when"]) => plan.filter((f) => f.when === when);
   const list = (some: GoLiveSql[]) => some.map((f) => <Sql key={f.name} file={f} />);
   if (of("before").length > 0) steps.unshift({ title: "Database, before the code", body: list(of("before")) });
   if (of("after").length > 0) steps.push({ title: "Database, once the new code is up", body: list(of("after")) });
+  if (of("check").length + site.length > 0) {
+    steps.push({ title: "Check that it worked", body: <>
+      {list(of("check"))}
+      {site.map((l, i) => <div key={i} className="mt-0.5">The site: {l.path} {l.says}</div>)}
+    </> });
+  }
   return (
     <ol className="m-0 w-full list-none border-b border-line p-0">
       {steps.map((s, i) => <Step key={s.title} mark={i + 1} title={s.title}>{s.body}</Step>)}
@@ -312,6 +372,6 @@ function progress(run: GoLiveRun) {
     const i = files.findIndex((f) => run.changes[f.name] !== "applied");
     return i < 0 ? files.length : i;
   };
-  const now = run.step === "before" ? waiting(first) : run.step === "after" ? Math.min(first.length + 1 + waiting(last), run.files.length) : first.length;
+  const now = run.step === "before" ? waiting(first) : run.step === "after" ? Math.min(first.length + 1 + waiting(last), first.length + last.length) : first.length;
   return { items: [...first.map(item), code, ...last.map(item)], now };
 }

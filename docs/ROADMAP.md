@@ -116,7 +116,7 @@ Agents do everything in between.
 2. One Go live button. It shows the code changes and the SQL together, and one tap runs
    them in the right order, at a set time if needed, on older databases too. **Built.**
 3. Check and report. Koliseum checks the live site and data, sends the result, and stops
-   and says what happened when something fails.
+   and says what happened when something fails. **Built.**
 
 - Exit test: a real hand-off goes live with Golden only tapping twice.
 

@@ -399,7 +399,7 @@ merges, waits for the production deploy, then runs the rest. It can be set for a
 60 days ahead, and taken back until then. The page can be closed.
 
 - **An agent says when each SQL file runs**, in its first line: `-- Go live: before the merge`,
-  `after the merge` or `not run`. `taskText` tells it to and `turnOf` reads it. A file that
+  `after the merge`, `check` or `not run`. `taskText` tells it to and `turnOf` reads it. A file that
   doesn't say is never guessed at: one tap sends it back. Only files the pull request adds run.
 - **Only what was shown runs.** The tap is a row in `go_lives` with the commit and each SQL
   file's git fingerprint. `begin_go_live` wants the owner with the second factor. If the code
@@ -417,6 +417,25 @@ connection it was found through: `SB_TOKEN_MAIN` is read with that and changed w
 `SB_TOKEN_MAIN_APPLY`. Each needs one permission, Migrations, Read and write. A new account
 needs its key added and nothing else. `GITHUB_TOKEN_MERGE` needs access to the repo, which is
 checked before anything runs.
+
+### Checking what went live
+
+Going live ends with a check and one report (`go_live_checks`, `live-check.ts`):
+
+1. **Koliseum** opens the front page and each page a `Live check: /menu shows …` line in the pull
+   request names, and runs the `check` SQL. Anything wrong ends it here.
+2. **An agent** looks at the site in a real browser at phone and computer size, because most sites
+   are an empty page until a browser fills them in. It is told to look and change nothing, and has
+   no passwords. `lookText` says what to save, and `take_live_look` reads it.
+3. **The report** is on the task page, on Reports, in an alert and in Discord. *Something is wrong*
+   offers a new agent task, another check, or *It's fine*. Nothing is undone or fixed by itself.
+
+- **Check SQL cannot change anything.** The key only applies migrations, so a check is sent as one,
+  read only, and always ends in an error. The database takes it back and records nothing, and which
+  error came back says how it went.
+- **Not checked is never called right**: no agent, no answer in half an hour, a check that did not
+  run, or an answer without a verdict all end as *Live, but not fully checked*.
+- With no site and no check SQL there is nothing to check, and it only says that it is live.
 
 ### Applying database changes by hand
 
