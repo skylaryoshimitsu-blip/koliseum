@@ -11,7 +11,7 @@
  * they have recorded; what the session is told comes from that row, never from the caller.
  */
 
-import { startSession, taskText, type AgentTask } from "../../../packages/core/src/agent/start-session.ts";
+import { LINK_HOURS, startSession, taskText, type AgentTask } from "../../../packages/core/src/agent/start-session.ts";
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== "POST") return json(405, { ok: false, error: "POST only" });
@@ -29,15 +29,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const claimed = await rpc(url, serviceKey, "claim_agent_start", { start: body.start });
   if (!claimed.ok) return json(502, { ok: false, error: `claim_agent_start ${claimed.status}` });
-  const work = (await claimed.json()) as (AgentTask & { client: boolean; setup?: string | null }) | null;
+  const work = (await claimed.json()) as (Omit<AgentTask, "files"> & {
+    client: boolean; setup?: string | null; files?: { name: string; size: number; path: string }[];
+  }) | null;
   if (!work) return json(409, { ok: false, error: "no such start, or it was already used" });
 
   const task = work.client !== false ? "AGENT_CLIENT" : work.setup ? `AGENT_SETUP_${work.setup}` : "AGENT_BUILDER";
   const fireUrl = Deno.env.get(`${task}_FIRE_URL`)?.trim();
   const token = Deno.env.get(`${task}_TOKEN`)?.trim();
-  const result = fireUrl && token
-    ? await startSession({ fireUrl, token, task: taskText(work) })
-    : { ok: false as const, mayHaveStarted: false, error: `${[!fireUrl && `${task}_FIRE_URL`, !token && `${task}_TOKEN`].filter(Boolean).join(" and ")} not saved yet` };
+  const missing = [!fireUrl && `${task}_FIRE_URL`, !token && `${task}_TOKEN`].filter(Boolean).join(" and ");
+  const files = await Promise.all((work.files ?? []).map(async ({ name, size, path }) =>
+    ({ name, size, url: await fileLink(url, serviceKey, path) })));
+  // An agent without its files would guess at them.
+  const lost = files.filter((f) => !f.url).map((f) => f.name).join(", ");
+  const result = !fireUrl || !token ? notStarted(`${missing} not saved yet`)
+    : lost ? notStarted(`these files could not be read: ${lost}`)
+    : await startSession({ fireUrl, token, task: taskText({ ...work, files: files as { name: string; size: number; url: string }[] }) });
   console.log(`agent-start: ${body.start} ${result.ok ? `started ${result.sessionId}` : result.error}`);
 
   // Only the saving is tried again, never the start.
@@ -51,6 +58,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
   return json(result.ok ? 200 : 502, result);
 });
+
+const notStarted = (error: string) => ({ ok: false as const, mayHaveStarted: false, error });
+
+/** An address anyone who has it can fetch this one file from, for a while. The agent has no sign-in here. */
+async function fileLink(url: string, serviceKey: string, path: string): Promise<string | null> {
+  try {
+    const response = await fetch(`${url}/storage/v1/object/sign/chat-files/${encodeURIComponent(path)}`, {
+      method: "POST",
+      headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ expiresIn: LINK_HOURS * 3600 }),
+    });
+    const { signedURL } = (await response.json()) as { signedURL?: unknown };
+    return response.ok && typeof signedURL === "string" ? `${url}/storage/v1${signedURL}` : null;
+  } catch {
+    return null;
+  }
+}
 
 function rpc(url: string, serviceKey: string, name: string, args: Record<string, unknown>): Promise<Response> {
   return fetch(`${url}/rest/v1/rpc/${name}`, {

@@ -82,7 +82,7 @@ export function useChatTurn(data: OpenChat, onStarted: (id: string) => void, lin
   useAgentRecheck([...cards.map((c) => c.agent_progress), ...agents.map(progressOf)]);
 
   const chosenModel = models.find((m) => m.id === model);
-  const unreadable = attached.find((f) => f.kind !== "text" && !chosenModel?.files.includes(f.kind));
+  const unreadable = attached.find((f) => f.kind !== "text" && f.kind !== "zip" && !chosenModel?.files.includes(f.kind));
 
   async function attach(chosen: File[]) {
     if (chosen.length === 0) return;

@@ -4,6 +4,7 @@ import { Buffer } from "node:buffer";
 import type { ModelFile, ModelMessage } from "../adapters/models.ts";
 import { pdfPages } from "./files.ts";
 import type { ChatModelRow, HistoryMessage } from "./types.ts";
+import { zipText } from "./zip.ts";
 
 const IMAGE_TOKENS = 3_000;
 const PAGE_TOKENS = 3_500;
@@ -18,6 +19,7 @@ export async function readAttachments(
     const parts = await Promise.all(files.map(async ({ path, name, kind }): Promise<string | ModelFile> => {
       const title = JSON.stringify(name);
       if (kind === "text") return `<file name=${title}>\n${new TextDecoder().decode(await download(path))}\n</file>`;
+      if (kind === "zip") return `<zip name=${title}>\n${await zipText(await download(path))}\n</zip>`;
       // Attached for a model that could; the chat has since moved to one that cannot.
       if (!reads.includes(kind)) return `<file name=${title}>You cannot read this kind of file. Say so if it matters.</file>`;
       const bytes = await download(path);

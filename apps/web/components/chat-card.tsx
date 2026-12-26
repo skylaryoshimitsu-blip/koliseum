@@ -2,7 +2,7 @@
 
 /**
  * An action a reply suggested. What it says it will do comes from the rows it
- * would act on, never from the reply, and nothing happens until Confirm.
+ * would act on, never from the reply, and nothing happens until a button is tapped.
  */
 
 import Link from "next/link";
@@ -33,6 +33,8 @@ export function ChatCard({ card, spec, task }: {
     });
   };
   const { heading, effect, done } = words(card, spec, task);
+  // One tap for a task an agent can take; the rest is as it was.
+  const starts = card.kind === "task" && card.agent_repo !== null;
   // Settled on Home or in Discord while the card was waiting.
   const overtaken = card.state === "suggested" && card.kind === "approval" && card.approval_decision !== "pending";
 
@@ -54,15 +56,30 @@ export function ChatCard({ card, spec, task }: {
         : (
           <>
             <p className="mt-2.5 mb-0 text-[12px] text-muted">{effect}</p>
+            {card.files.length > 0 ? (
+              <p className="mt-1.5 mb-0 text-[12px] text-muted [overflow-wrap:anywhere]">
+                Files that go with it: {card.files.join(", ")}
+              </p>
+            ) : null}
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => run(confirmChatAction)}
+                onClick={() => run((id) => confirmChatAction(id, starts))}
                 className="rounded-[8px] border-0 bg-accent px-3.5 py-2 text-[13px] font-semibold text-ground disabled:opacity-50"
               >
-                {busy ? "Working…" : "Confirm"}
+                {busy ? "Working…" : starts ? "Approve and start" : "Confirm"}
               </button>
+              {starts ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => run((id) => confirmChatAction(id))}
+                  className="rounded-[8px] border border-line-strong bg-card px-3.5 py-2 text-[13px] text-ink disabled:opacity-50"
+                >
+                  Decide later
+                </button>
+              ) : null}
               <button
                 type="button"
                 disabled={busy}
@@ -96,8 +113,9 @@ function RunResult({ card: { run_status: status, run_summary: summary } }: { car
 function words(card: ChatCardRow, spec: ChatSpecRow | undefined, task: TaskAgentRow | undefined) {
   if (card.kind === "task") {
     return {
-      heading: "Make a task",
-      effect: "Confirm makes this task and asks for your approval on Home. Then you can start an agent on it.",
+      heading: card.agent_repo ? "A plan for an agent" : "Make a task",
+      effect: card.agent_repo ? `Approving it ${startEffect(card.agent_repo, card.client)} Decide later leaves it waiting on Home.`
+        : "Confirm makes this task and asks for your approval on Home. Agents cannot be started for this project from here.",
       done: task ? <><p className="mt-0 mb-2">Spec approved.</p><TaskAgent task={task} /></>
         : spec?.decision === "rejected" ? <span className="text-faint">Spec rejected.</span>
         : <>Task made. <Link href="/#waiting">Approve its spec on Home</Link></>,

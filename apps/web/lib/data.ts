@@ -33,7 +33,7 @@ const readProject = (row: unknown): Project => ({
 export async function loadHome(): Promise<HomeData> {
   const supabase = await createClient();
 
-  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs, warnings, agents, schedule, tasks, chatSpend, agentSpend] =
+  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs, warnings, agents, schedule, tasks, chatSpend, agentSpend, specAgents] =
     await Promise.all([
       supabase.from("projects").select("*"),
       supabase.from("resources").select("*").eq("archived", false),
@@ -77,6 +77,7 @@ export async function loadHome(): Promise<HomeData> {
         .or(`status.eq.in_progress,and(status.eq.done,updated_at.gte.${manilaDayStart(new Date()).toISOString()})`),
       supabase.from("chat_spend_by_model").select("*").order("month_usd", { ascending: false }),
       supabase.from("agent_spend").select("*").maybeSingle(),
+      supabase.from("spec_agents").select("approval_id, agent_repo"),
     ]);
 
   const settingsMap: Record<string, unknown> = {};
@@ -126,6 +127,7 @@ export async function loadHome(): Promise<HomeData> {
         branch: run?.branch ?? null,
         project: task?.projects?.name ?? null,
         scheduled: Boolean(task?.agent_id || made?.length),
+        agentRepo: (specAgents.data ?? []).find((s) => s.approval_id === approvalRow.id)?.agent_repo ?? null,
       };
     }),
   };

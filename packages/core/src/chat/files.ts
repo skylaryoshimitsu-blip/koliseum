@@ -1,6 +1,6 @@
 /** What can be attached to a message. The database enforces these too, except the pages. */
 
-export type FileKind = "image" | "pdf" | "text";
+export type FileKind = "image" | "pdf" | "text" | "zip";
 
 export const FILE_LIMITS = {
   perMessage: 5,

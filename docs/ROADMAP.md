@@ -105,6 +105,21 @@ and alerts in Koliseum and on the phone, with a switch for each kind there and i
 Left to do: the ChatGPT import (Phase 4), the end of the automations' trial (Phase 3), and
 checking a pop-up on Golden's phone.
 
+## Hand-offs: from a zip to live in two taps
+
+**Status: in progress.** Golden drops in a hand-off, taps Approve, and later taps Go live.
+Agents do everything in between.
+
+1. Take the whole hand-off. Chat accepts a zip and turns it into one plan. Approving the
+   plan starts the agent, and the files go with it. Agents work in all of Golden's own
+   projects. **Built.**
+2. One Go live button. It shows the code changes and the SQL together, and one tap runs
+   them in the right order, at a set time if needed, on older databases too.
+3. Check and report. Koliseum checks the live site and data, sends the result, and stops
+   and says what happened when something fails.
+
+- Exit test: a real hand-off goes live with Golden only tapping twice.
+
 ## Phase 7: Communication and prospecting inbox
 
 **Status: moved to Zenyra Pipeline, after Koliseum is fully set up.** Step 1, LinkedIn

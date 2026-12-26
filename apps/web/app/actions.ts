@@ -139,9 +139,9 @@ export async function sendAsSpec(messageId: string, title: string, spec: string)
 }
 
 /** Does what a card under a reply says. The database settles a card only once. */
-export async function confirmChatAction(cardId: string): Promise<ActionResult> {
+export async function confirmChatAction(cardId: string, start = false): Promise<ActionResult> {
   const supabase = await createClient();
-  const { error } = await supabase.rpc("confirm_chat_action", { action: cardId });
+  const { error } = await supabase.rpc("confirm_chat_action", { action: cardId, start });
   if (error) return { ok: false, error: error.message };
   revalidatePath("/");
   revalidatePath("/settings/automations");

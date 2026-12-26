@@ -45,8 +45,15 @@ export async function prepareFile(file: File): Promise<DraftFile> {
     }
     return { ...draft, kind: "pdf", blob: new Blob([file], { type: "application/pdf" }) };
   }
+  if (/\.zip$/i.test(file.name)) {
+    if (file.size > FILE_LIMITS.bytes) throw new Error(`${draft.name} is too big. A zip can be up to 5 MB.`);
+    const { zipProblem } = await import("@koliseum/core/zip");
+    const problem = await zipProblem(new Uint8Array(await file.arrayBuffer()));
+    if (problem) throw new Error(`${draft.name} ${problem}`);
+    return { ...draft, kind: "zip", blob: new Blob([file], { type: "application/zip" }) };
+  }
   if (file.size > FILE_LIMITS.textBytes) {
-    throw new Error(`${draft.name} cannot be attached. Use an image, a PDF, or a text file up to 200 KB.`);
+    throw new Error(`${draft.name} cannot be attached. Use an image, a PDF, a zip, or a text file up to 200 KB.`);
   }
   // Anything else is text if it reads as text: code, logs, CSV, JSON, Markdown.
   const text = await file.arrayBuffer().then((b) => new TextDecoder("utf-8", { fatal: true }).decode(b)).catch(() => null);
