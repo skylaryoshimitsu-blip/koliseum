@@ -321,7 +321,8 @@ those and `taskText` together. While an agent works on a task, nothing on it can
 ### Merging a pull request
 
 Each task has a page, `/tasks/{approval id}`: the spec, the agent, and its pull
-requests with their checks and preview. Merging, and deciding on a lesson (below), are
+requests. One of Golden's own goes live from there (below), code and SQL together. What
+follows is the merge itself, which a client's pull request has a button of its own for. Merging, and deciding on a lesson (below), are
 **the only things Koliseum writes to GitHub**. `pull-request` merges, with
 `GITHUB_TOKEN_MERGE`, a token used for that one request; everything it reads, it reads
 with `GITHUB_TOKEN_OWN`.
@@ -336,8 +337,8 @@ if the branch has moved. A failed or running check, a draft or a conflict stops 
 GitHub itself is the way around that. Each attempt is a row in `merges`.
 
 Vercel's check on a commit links to its deployment, which is where the preview address
-and, on the merged commit, "live" come from. Merging deploys what Vercel deploys: a
-migration or an Edge Function in the same pull request still has to be applied.
+and, on the merged commit, "live" come from. Merging deploys what Vercel deploys: an Edge
+Function in the same pull request still has to be deployed.
 
 ### Agents
 
@@ -390,10 +391,37 @@ the project's variables itself, for previews and the live site: Koliseum never s
 
 `GITHUB_TOKEN_CREATE` has one permission, Repository creation, so it cannot change code.
 
-### Applying database changes
+### Go live
 
-Agents write migrations and never apply them. On the task page of a project whose database
-Koliseum made, **Database changes** shows each merged migration the database does not have
+On the task page of one of Golden's own projects, one card shows everything a pull request
+does to the live site, in order, with its SQL. **Go live** runs the SQL that goes first,
+merges, waits for the production deploy, then runs the rest. It can be set for a time, up to
+60 days ahead, and taken back until then. The page can be closed.
+
+- **An agent says when each SQL file runs**, in its first line: `-- Go live: before the merge`,
+  `after the merge` or `not run`. `taskText` tells it to and `turnOf` reads it. A file that
+  doesn't say is never guessed at: one tap sends it back. Only files the pull request adds run.
+- **Only what was shown runs.** The tap is a row in `go_lives` with the commit and each SQL
+  file's git fingerprint. `begin_go_live` wants the owner with the second factor. If the code
+  changes before it runs, it stops.
+- **It runs without Golden there**, so it uses the service key, but `claim_go_live` and
+  `begin_go_live_change` only hand out what is in that row. `private.tick_go_lives` hands over
+  what is due every minute, and picks up again after a call that died. SQL that may have run is
+  never sent again without a tap: the database's own history says whether it did.
+- **The first failure stops it** and raises an alert. *Send to an agent to fix* continues the
+  same pull request, or after the merge starts a new task. *Try again* carries on from that step.
+- Not for clients' projects, a project with more than one database, or Koliseum's own database.
+
+A database that Koliseum made is changed with `SB_TOKEN_APPLY`. Any other goes by the
+connection it was found through: `SB_TOKEN_MAIN` is read with that and changed with
+`SB_TOKEN_MAIN_APPLY`. Each needs one permission, Migrations, Read and write. A new account
+needs its key added and nothing else. `GITHUB_TOKEN_MERGE` needs access to the repo, which is
+checked before anything runs.
+
+### Applying database changes by hand
+
+For a pull request that was merged on GitHub, so its SQL did not run with it. On the task page
+of a project whose database Koliseum made, **Database changes** shows each merged migration the database does not have
 yet, with its SQL. Apply runs them in order through the `database-changes` function, with
 `SB_TOKEN_APPLY`, and stops at the first that fails.
 

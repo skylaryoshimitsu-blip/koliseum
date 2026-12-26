@@ -32,7 +32,7 @@ export const progressOf = (task: TaskAgentRow) =>
 
 /**
  * An agent that was started: how it is doing, its session and its pull requests.
- * With a task, those are reached through its page, where they can be merged.
+ * With a task, those are reached through its page, where they can go live.
  */
 export function AgentWork({ work, task, progress = work.agent_progress }: {
   work: AgentState; task: string | null; progress?: AgentProgress | "stopping" | null;
@@ -48,7 +48,7 @@ export function AgentWork({ work, task, progress = work.agent_progress }: {
         {work.run_summary ? <span className="block whitespace-pre-line">{work.run_summary}</span> : null}
         <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 empty:hidden">
           {!task ? null : work.prs?.length && !BUSY.includes(work.agent_progress)
-            ? <Link href={`/tasks/${task}#pull-request`} className="font-semibold">Review and merge</Link>
+            ? <Link href={`/tasks/${task}#pull-request`} className="font-semibold">Review it</Link>
             : <Link href={`/tasks/${task}`} className="font-semibold">See the task</Link>}
           {work.prs?.map((pr) => <a key={pr.url} href={pr.url} target="_blank" rel="noreferrer">Pull request {pr.number}</a>)}
           {session ? <a href={session} target="_blank" rel="noreferrer">Open Claude Code</a> : null}

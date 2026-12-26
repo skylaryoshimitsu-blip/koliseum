@@ -3,7 +3,7 @@
 import { createClient } from "./supabase/client.ts";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./supabase/env.ts";
 
-export async function callFunction<T>(name: "pull-request" | "lessons" | "new-project" | "database-changes" | "alerts", body: Record<string, unknown>): Promise<T> {
+export async function callFunction<T>(name: "pull-request" | "lessons" | "new-project" | "database-changes" | "alerts" | "go-live", body: Record<string, unknown>): Promise<T> {
   const { data: { session } } = await createClient().auth.getSession();
   const response = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
     method: "POST",

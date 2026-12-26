@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { startSession, taskText } from "../start-session.ts";
+import { turnOf } from "../go-live.ts";
 
 const FIRE_URL = "https://api.anthropic.com/v1/claude_code/routines/trig_abc/fire";
 const started = { type: "routine_fire", claude_code_session_id: "session_1", claude_code_session_url: "https://claude.ai/code/session_1" };
@@ -60,8 +61,15 @@ describe("startSession", () => {
 describe("taskText", () => {
   const task = { repo: "me/bakery", title: "Opening hours", spec: "Show the hours.", changes: null, pull_url: null };
 
-  it("gives a new task its spec", () => {
-    expect(taskText(task)).toBe("Repo: me/bakery\nTask: Opening hours\n\nShow the hours.");
+  it("gives a new task its spec, and how to hand over SQL", () => {
+    const text = taskText(task);
+    expect(text).toMatch(/^Repo: me\/bakery\nTask: Opening hours\n/);
+    expect(text).toMatch(/\n\nShow the hours\.$/);
+    // go-live.ts reads these lines back.
+    for (const [line, turn] of [["before the merge", "before"], ["after the merge", "after"], ["not run", "never"]] as const) {
+      expect(text).toContain(`\n-- Go live: ${line}\n`);
+      expect(turnOf(`-- Go live: ${line}\nselect 1;`)).toBe(turn);
+    }
   });
 
   it("names the pull request to carry on with, and puts the changes before the spec", () => {
