@@ -141,10 +141,7 @@ async function readChanges(target, deps) {
   const [files, history] = await Promise.all([migrationFiles(target.repo, deps), appliedNames(target.database_id, deps)]);
   const github = githubOf(deps);
   const waiting = await Promise.all(files.filter((f) => !history.has(f.name)).map(async ({ name, sha }) => {
-    const blob = await github.getJson(`${API}/repos/${target.repo}/git/blobs/${sha}`, deps.signal).catch(() => {
-      throw new DatabaseError(UNREAD);
-    });
-    const sql = new TextDecoder().decode(Uint8Array.from(atob(blob.content.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
+    const sql = await readFile(target.repo, sha, github, deps.signal);
     return { name, sha, sql, deletes: deletes(sql) };
   }));
   return {
@@ -152,6 +149,12 @@ async function readChanges(target, deps) {
     applied: files.filter((f) => history.has(f.name)).map((f) => f.name),
     edited: files.filter((f) => history.has(f.name) && target.applied.some((a) => a.name === f.name && a.sha !== f.sha)).map((f) => f.name)
   };
+}
+async function readFile(repo, sha, github, signal) {
+  const blob = await github.getJson(`${API}/repos/${repo}/git/blobs/${sha}`, signal).catch(() => {
+    throw new DatabaseError(UNREAD);
+  });
+  return new TextDecoder().decode(Uint8Array.from(atob(blob.content.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
 }
 var UNREAD = "GitHub could not be read. Try again.";
 var githubOf = (deps) => new HttpClient({ token: deps.githubToken, fetch: deps.fetch, extraHeaders: HEADERS });
@@ -172,10 +175,10 @@ async function appliedNames(ref, deps) {
     const list = await new HttpClient({ token: deps.applyToken, fetch: deps.fetch }).getJson(`${SUPABASE}/${ref}/database/migrations`, deps.signal);
     return new Set(list.flatMap((m) => m.name ? [m.name, `${m.version}_${m.name}`] : [m.version]));
   } catch (error) {
-    throw new DatabaseError(error instanceof AdapterAuthError ? tokenRefused(error.status) : "Supabase could not read this database. If it was not used for a week it may be paused.");
+    throw new DatabaseError(error instanceof AdapterAuthError ? tokenRefused(error.status, deps.applyTokenName) : "Supabase could not read this database. If it was not used for a week it may be paused.");
   }
 }
-var tokenRefused = (status) => status === 401 ? "Supabase did not accept SB_TOKEN_APPLY. It may have expired." : "SB_TOKEN_APPLY may not change this database. It needs the Migrations permission, Read and write, for the organization the database is in.";
+var tokenRefused = (status, name = "SB_TOKEN_APPLY") => status === 401 ? `Supabase did not accept ${name}. It may have expired.` : `${name} may not change this database. It needs the Migrations permission, Read and write, for the organization the database is in.`;
 function deletes(sql) {
   const code = sql.replace(/--.*$/gm, " ").replace(/\/\*[\s\S]*?\*\//g, " ");
   return /\bdrop\s+(table|column|schema|database|type|domain|extension|owned|materialized\s+view)\b|\btruncate\b|\bdelete\s+from\b/i.test(code) || /\balter\s+table\b[^;]*\bdrop\s+(?!constraint\b|default\b|not\s+null\b|expression\b|identity\b)/i.test(code);
@@ -191,7 +194,7 @@ async function applyChanges(target, shown, deps) {
       const id = await deps.begin(change);
       const { state, error } = await applyOne(target.database_id, change, id, deps);
       await deps.settle(id, state, error);
-      if (state !== "applied") return { applied, error };
+      if (state !== "applied") return { applied, error: state === "refused" && error?.includes(NOT_APPLIED) ? `${error} If the SQL is wrong, give an agent this message in a new task, then apply its fix here.` : error };
       applied.push(change.name);
     }
     return { applied };
@@ -200,6 +203,7 @@ async function applyChanges(target, shown, deps) {
     throw error;
   }
 }
+var NOT_APPLIED = "was not applied.";
 async function applyOne(ref, change, id, deps) {
   let status = 0, said;
   try {
@@ -218,10 +222,10 @@ async function applyOne(ref, change, id, deps) {
     said = (await response.json().catch(() => null))?.message?.slice(0, 600);
   } catch {
   }
-  if (status === 401 || status === 403) return { state: "refused", error: tokenRefused(status) };
+  if (status === 401 || status === 403) return { state: "refused", error: tokenRefused(status, deps.applyTokenName) };
   const after = await appliedNames(ref, { ...deps, signal: AbortSignal.timeout(1e4) }).catch(() => null);
   if (after?.has(change.name)) return { state: "applied" };
-  if (status && after) return { state: "refused", error: `${change.name} was not applied. ${said ? `Supabase said: ${said}` : `Supabase answered ${status}.`} If the SQL is wrong, give an agent this message in a new task, then apply its fix here.` };
+  if (status && after) return { state: "refused", error: `${change.name} ${NOT_APPLIED} ${said ? `Supabase said: ${said}` : `Supabase answered ${status}.`}` };
   return { state: "unclear", error: `Supabase did not confirm ${change.name}. Wait three minutes, then look again before you retry.` };
 }
 

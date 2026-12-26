@@ -114,7 +114,7 @@ Agents do everything in between.
    plan starts the agent, and the files go with it. Agents work in all of Golden's own
    projects. **Built.**
 2. One Go live button. It shows the code changes and the SQL together, and one tap runs
-   them in the right order, at a set time if needed, on older databases too.
+   them in the right order, at a set time if needed, on older databases too. **Built.**
 3. Check and report. Koliseum checks the live site and data, sends the result, and stops
    and says what happened when something fails.
 

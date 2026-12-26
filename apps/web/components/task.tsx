@@ -1,15 +1,16 @@
 "use client";
 
-/** A task's page: its agent, its pull requests with the merge button, and its spec. */
+/** A task's page: its agent, putting its work live, and its spec. A client's pull request has a merge button instead. */
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { MergeResult, PullView, RunStatus, TaskAgentRow, TaskPull } from "@koliseum/core";
 import { isBusy, progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
+import { AskForChanges } from "./ask-for-changes.tsx";
 import { DatabaseChanges } from "./database-changes.tsx";
+import { GoLive } from "./go-live.tsx";
 import { Panel, QUIET, RunStatusDot, SOLID } from "./bits.tsx";
 import { Markdown } from "./markdown.tsx";
-import { requestChanges } from "@/app/actions.ts";
 import { callFunction, wordsOf } from "@/lib/call-function.ts";
 
 export function Task({ task, database }: { task: TaskAgentRow; /** Koliseum made its project's database. */ database: boolean }) {
@@ -27,18 +28,21 @@ export function Task({ task, database }: { task: TaskAgentRow; /** Koliseum made
           </div>
         ) : null}
       </Panel>
-      {/* Where "Review and merge" lands, past the menu on a phone. */}
+      {/* Where "Review it" lands, past the menu on a phone. */}
       <div id="pull-request" className="flex scroll-mt-4 flex-col gap-5 empty:hidden">
         {/* The key starts it afresh with each agent, and when that ends: its commits may have changed. */}
-        {task.prs?.map((pr) => (
-          <Pull
-            key={`${pr.url} ${task.changed_at} ${busy}`} approval={task.approval_id} url={pr.url} number={pr.number}
-            busy={busy} finished={finished} unsent={task.agent_progress === "refused" ? task.changes : null}
-          />
-        ))}
+        {task.prs?.map((pr) => {
+          const Card = task.client ? Pull : GoLive;
+          return (
+            <Card
+              key={`${pr.url} ${task.changed_at} ${busy}`} approval={task.approval_id} url={pr.url} number={pr.number}
+              busy={busy} finished={finished} unsent={task.agent_progress === "refused" ? task.changes : null}
+              // Its changes can be applied by hand when it was merged on GitHub.
+              onceMerged={database ? <DatabaseChanges key="database" approval={task.approval_id} /> : null}
+            />
+          );
+        })}
       </div>
-      {/* Afresh once the task is done, which a merge does: its changes can be applied then. */}
-      {database ? <DatabaseChanges key={task.task_status} approval={task.approval_id} /> : null}
       <Panel title="Approved spec">
         {task.detail ? <Markdown text={task.detail} /> : <p className="m-0 text-[13px] text-muted">No spec was written down.</p>}
       </Panel>
@@ -59,20 +63,22 @@ const CHECK: Record<PullView["checks"][number]["conclusion"], { says: string; do
 const LOOK_MS = 8_000;
 const LOOKS = 100;
 
-function Pull({ approval, url, number, busy, finished, unsent }: {
+export interface PullProps {
   approval: string; url: string; number: number;
   /** An agent on this task may still push to it. */
   busy: boolean;
   finished: boolean;
   /** Changes no agent took on, to send again without retyping. */
   unsent: string | null;
-}) {
+  onceMerged: ReactNode;
+}
+
+function Pull({ approval, url, number, busy, finished, unsent }: PullProps) {
   const router = useRouter();
   const [pull, setPull] = useState<TaskPull | null>(null);
   const [looks, setLooks] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [step, setStep] = useState<"look" | "confirm" | "merging" | "changes" | "sending">("look");
-  const [changes, setChanges] = useState(unsent ?? "");
+  const [step, setStep] = useState<"look" | "confirm" | "merging" | "changes">("look");
 
   const look = useCallback(async () => {
     try {
@@ -103,17 +109,6 @@ function Pull({ approval, url, number, busy, finished, unsent }: {
     await look();
     if (said) setError(said);
     setStep("look");
-    router.refresh();
-  }
-
-  async function send() {
-    setStep("sending");
-    setError(null);
-    const result = await requestChanges(approval, url, changes).catch(() => ({ ok: false, error: undefined }));
-    if (!result.ok) {
-      setError(result.error ?? "That did not go through. Try again.");
-      setStep("changes");
-    }
     router.refresh();
   }
 
@@ -183,23 +178,8 @@ function Pull({ approval, url, number, busy, finished, unsent }: {
               ? <button type="button" onClick={() => { setError(null); setStep("changes"); }} className={QUIET}>Ask for changes</button> : null}
           </div>
         ) : null}
-        {step === "changes" || step === "sending" ? (
-          <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="flex w-full flex-col items-start gap-2 rounded-[10px] border border-line bg-card p-3">
-            <label htmlFor={`changes-${number}`} className="font-semibold">What should change?</label>
-            {/* 16px, or an iPhone zooms in when it is tapped. */}
-            <textarea
-              id={`changes-${number}`} value={changes} onChange={(e) => setChanges(e.target.value)}
-              rows={4} maxLength={4000} required autoFocus disabled={step === "sending"}
-              className="w-full rounded-[8px] border border-line-strong bg-transparent p-2.5 text-[16px] text-ink"
-            />
-            <p className="m-0 text-[12px] text-muted">A new agent makes these changes on this same pull request. It uses your Claude plan.</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="submit" disabled={step === "sending" || !changes.trim()} className={SOLID}>
-                {step === "sending" ? "Sending…" : "Send to an agent"}
-              </button>
-              <button type="button" disabled={step === "sending"} onClick={() => { setError(null); setStep("look"); }} className={QUIET}>Cancel</button>
-            </div>
-          </form>
+        {step === "changes" ? (
+          <AskForChanges approval={approval} url={url} number={number} unsent={unsent} onCancel={() => setStep("look")} />
         ) : null}
         {step === "confirm" || step === "merging" ? (
           <div className="flex flex-col items-start gap-2 rounded-[10px] border border-line bg-card p-3">
@@ -221,7 +201,7 @@ function Pull({ approval, url, number, busy, finished, unsent }: {
   );
 }
 
-function Landed({ live, waited }: { live: PullView["live"]; waited: boolean }) {
+export function Landed({ live, waited }: { live: PullView["live"]; waited: boolean }) {
   if (!live) return <span className="font-semibold text-good">Merged</span>;
   if (live.state === "live") {
     return (

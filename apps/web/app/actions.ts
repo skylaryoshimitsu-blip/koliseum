@@ -175,6 +175,23 @@ export async function requestChanges(approvalId: string, url: string, changes: s
   return { ok: true };
 }
 
+/** Something about a stored tap on Go live: take it back, don't wait for its time, or try again from where it stopped. */
+export async function changeGoLive(goLive: string, how: "cancel_go_live" | "go_live_now" | "retry_go_live"): Promise<ActionResult> {
+  if (!["cancel_go_live", "go_live_now", "retry_go_live"].includes(how)) return { ok: false };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc(how, { go_live: goLive });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+/** Gives what stopped it to an agent; says which task that agent works on. */
+export async function fixGoLive(goLive: string): Promise<ActionResult & { task?: string }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("fix_go_live", { go_live: goLive });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/");
+  return { ok: true, task: data as string };
+}
+
 /** Makes an agent, or changes the one given. */
 export async function saveAgent(
   agentId: string | null, name: string, job: string, project: string, day: number | null, hour: number | null,
