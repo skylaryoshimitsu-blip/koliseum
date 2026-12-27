@@ -15,7 +15,7 @@ describe("lookUp", () => {
   it("only ever calls functions that read, unless it may suggest", async () => {
     const called: string[] = [];
     for (const { name } of toolsFor("act")) {
-      await lookUp(call(name, { project: "Bakery", id: ID }), context(async (fn) => { called.push(fn); return {}; }));
+      await lookUp(call(name, { project: "Bakery", id: ID, words: "ovens" }), context(async (fn) => { called.push(fn); return {}; }));
     }
     expect(called).toHaveLength(toolsFor("read").length);
     expect(called.every((fn) => fn.startsWith("chat_read_"))).toBe(true);
@@ -52,6 +52,21 @@ describe("lookUp", () => {
     expect(output).toContain(ID);
     expect(output).toContain(`/commit/${"a1".repeat(20)}`);
     expect(output).toContain("https://zenyra-pipeline-bv0ospx0q-lw-group.vercel.app");
+  });
+
+  it("looks through past chats for the reply being written, and reads one", async () => {
+    const read = vi.fn(async () => ({}));
+    await lookUp(call("past_chats", { words: " vending price ", message: "other" }), context(read));
+    await lookUp(call("read_past_chat", { id: ID, title: "T", at: 7 }), context(read));
+    await lookUp(call("read_past_chat", { id: ID, title: "T", at: "7; drop" }), context(read));
+    expect(read.mock.calls.map((c) => (c as unknown[]).slice(0, 2))).toEqual([
+      ["chat_read_past_chats", { message: "m1", words: "vending price" }],
+      ["chat_read_past_chat", { message: "m1", chat: ID, around: 7 }],
+      ["chat_read_past_chat", { message: "m1", chat: ID, around: null }],
+    ]);
+    expect((await lookUp(call("past_chats", { words: " " }), context(read))).ok).toBe(false);
+    expect((await lookUp(call("read_past_chat", { id: "x", title: "T" }), context(read))).ok).toBe(false);
+    expect(read).toHaveBeenCalledTimes(3);
   });
 
   it("passes the database's own sentence on, and no other error", async () => {

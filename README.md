@@ -242,6 +242,14 @@ changes anything. What was looked up is kept in `messages.lookups`, and the mont
 limit is checked again between lookups. `chat_models.tools` turns this off for a
 model that cannot use tools: set it to `none`.
 
+They can also remember: `past_chats` searches the other saved chats, imported ones too,
+and `read_past_chat` reads part of one, so the answer comes in the chat you are in, with
+a link to its source. A client's chats (in a chat project, or with a title, named after
+the client, or linked to its project) are only used from a chat in that client's chat
+project. Files attached to old chats are not read. `chat_read_past_chats` is the one
+lookup that runs as security definer, so it can use the search index; it checks for
+the owner first.
+
 Models set to `act` can also suggest: make a task, decide an approval, run an
 automation. A suggestion only writes a row in `chat_actions`; the card under the
 reply reads the real approval or automation from `chat_cards`. The page's Confirm
