@@ -38,7 +38,8 @@ reports, the morning brief and the nightly database check.
 Golden has it.
 
 Chat with a model picker, projects, tags, search, project context, sending a reply
-to the agent as a spec, and a one-time import of old Claude and ChatGPT chats.
+to the agent as a spec, a one-time import of old Claude and ChatGPT chats, and memory:
+a chat can search and read the other saved chats.
 
 - Exit test: new AI conversations start in Koliseum by default.
 

@@ -130,6 +130,34 @@ const TOOLS: Tool[] = [
     run: (_, { rpc, signal }) => rpc("chat_read_automations", {}, signal),
   },
   {
+    name: "past_chats",
+    description: "Looks through the owner's other saved chats, old ones imported from Claude and ChatGPT too, and gives the ones that fit best with the lines that matched, then the names of others that may fit (also). Use it whenever the answer may lie in something said before. Try other words before saying there is nothing.",
+    parameters: schema({
+      words: { type: "string", description: "2 to 6 telling words that would be in the chat itself: names, things, numbers, and another word for the same thing. No filler." },
+    }, ["words"]),
+    label: (args) => `Past chats: ${(text(args["words"]) ?? "").slice(0, 60)}`,
+    run: (args, { rpc, message, signal }) => {
+      const words = text(args["words"]);
+      if (!words) throw new LookupError("Give some words to look for.");
+      return rpc("chat_read_past_chats", { message, words }, signal);
+    },
+  },
+  {
+    name: "read_past_chat",
+    description: "What was said in one saved chat around one message, or at its end. Read it before you say what was decided: the lines from past_chats are only pieces.",
+    parameters: schema({
+      id: { type: "string", description: "The chat's id from past_chats." },
+      title: { type: "string", description: "Its title." },
+      at: { type: "integer", description: "A message's at. To read on, the earlier or later of the last answer. Leave it out for the end of the chat." },
+    }, ["id", "title"]),
+    label: (args) => `Read: ${(text(args["title"]) ?? "an old chat").slice(0, 60)}`,
+    run: (args, { rpc, message, signal }) => rpc("chat_read_past_chat", {
+      message,
+      chat: uuid(args["id"], "Use the id of a chat from past_chats."),
+      around: Number.isSafeInteger(args["at"]) ? args["at"] : null,
+    }, signal),
+  },
+  {
     name: "suggest_task",
     suggests: true,
     description: "Put a card under your reply that gives a coding agent a task, from a spec you write. The owner approves it there, which starts the agent, with every file attached to this chat. One a reply.",
