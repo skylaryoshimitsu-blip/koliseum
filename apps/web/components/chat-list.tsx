@@ -24,8 +24,8 @@ const TYPING_MS = 300;
 const DRAGGED = "application/x-koliseum-chat";
 /** A small button that is still easy to tap. */
 const SMALL = "relative flex h-[25px] w-[74px] items-center justify-center rounded-[6px] p-0 text-[11px] font-semibold after:absolute after:-inset-y-2 after:inset-x-0";
-/** How many chats search_chats returns at most. */
-const LIST_LIMIT = 200;
+/** How many chats a search returns at most. */
+const SEARCH_LIMIT = 200;
 
 export function ChatList({ rows, filter, projects, models, openId, now, onOpen, onHide }: {
   rows: ChatListRow[];
@@ -148,8 +148,7 @@ export function ChatList({ rows, filter, projects, models, openId, now, onOpen, 
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-[8px] px-2 py-2 text-[13px] font-semibold hover:bg-line [&::-webkit-details-marker]:hidden">
               <span aria-hidden="true" className="text-faint transition-transform [details[open]_&]:rotate-90">›</span>
               <span className={`min-w-0 truncate ${inside.length > 0 ? "" : "font-normal text-muted"}`}>{project?.name ?? "No project"}</span>
-              {/* Past the limit older chats are missing, so a count would be wrong. */}
-              {rows.length < LIST_LIMIT ? <span className="ml-auto text-[11px] font-normal text-faint">{inside.length}</span> : null}
+              <span className="ml-auto text-[11px] font-normal text-faint">{inside.length}</span>
             </summary>
             <div className="mb-1 flex flex-col gap-0.5 pl-2">
               {project ? (
@@ -163,8 +162,8 @@ export function ChatList({ rows, filter, projects, models, openId, now, onOpen, 
             </div>
           </details>
         ))}
-        {rows.length === LIST_LIMIT ? (
-          <p className="m-0 px-2.5 py-2 text-[12px] text-muted">Showing the newest {LIST_LIMIT}. Search to find older chats.</p>
+        {filtered && rows.length === SEARCH_LIMIT ? (
+          <p className="m-0 px-2.5 py-2 text-[12px] text-muted">Showing the newest {SEARCH_LIMIT} that match. Add a word to narrow it down.</p>
         ) : null}
       </div>
       <Link href="/chat/import" className="px-2 text-[12px]">Import old chats</Link>

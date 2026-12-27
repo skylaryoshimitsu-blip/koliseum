@@ -461,17 +461,33 @@ async function loadMessages(supabase: Awaited<ReturnType<typeof createClient>>, 
   }
 }
 
+/** Every chat for the menu, newest first: search_chats stops at 200, which would leave folders short. */
+async function loadChatRows(supabase: Awaited<ReturnType<typeof createClient>>): Promise<ChatListRow[]> {
+  const page = 1000;
+  const rows: ChatListRow[] = [];
+  for (;;) {
+    const { data } = await supabase.from("conversations")
+      .select("id, title, source, model_id, project_id, chat_project_id, tags, updated_at")
+      .order("updated_at", { ascending: false }).order("id")
+      .range(rows.length, rows.length + page - 1);
+    rows.push(...(data ?? []).map((row) => ({ ...row, snippet: null }) as ChatListRow));
+    if (!data || data.length < page) return rows;
+  }
+}
+
 /** The Chat screen, with one conversation open or none. */
 export async function loadChat(id: string | null, filter: ChatFilter): Promise<ChatData> {
   const supabase = await createClient();
   const [conversations, chatProjects, open] = await Promise.all([
-    supabase.rpc("search_chats", { query: filter.query }),
+    filter.query
+      ? supabase.rpc("search_chats", { query: filter.query }).then(({ data }) => (data ?? []) as ChatListRow[])
+      : loadChatRows(supabase),
     supabase.from("chat_projects").select("id, name").order("name"),
     loadOpenChat(id),
   ]);
   return {
     ...open,
-    conversations: (conversations.data ?? []) as ChatListRow[],
+    conversations,
     filter,
     chatProjects: (chatProjects.data ?? []) as { id: string; name: string }[],
   };
