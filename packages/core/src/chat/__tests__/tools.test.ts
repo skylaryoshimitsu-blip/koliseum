@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LookupError, lookupLabel, lookUp, toolsFor, type LookupContext } from "../tools.ts";
+import { LookupError, lookupLabel, lookUp, MEMORY_LOOKUPS, toolsFor, type LookupContext } from "../tools.ts";
 
 const ID = "00000000-0000-0000-0000-0000000000e1";
 const KEY = `abc123${"d4".repeat(20)}`;
 
 function context(rpc: LookupContext["rpc"], level: LookupContext["level"] = "read"): LookupContext {
-  return { rpc, message: "m1", level, secret: (name) => name === "VERCEL_TOKEN_OWN" ? "vercel-token" : undefined, signal: new AbortController().signal };
+  return { rpc, message: "m1", level, memory: { left: MEMORY_LOOKUPS }, secret: (name) => name === "VERCEL_TOKEN_OWN" ? "vercel-token" : undefined, signal: new AbortController().signal };
 }
 const call = (name: string, args: Record<string, unknown> = {}) => ({ id: "1", name, arguments: args });
 
@@ -67,6 +67,18 @@ describe("lookUp", () => {
     expect((await lookUp(call("past_chats", { words: " " }), context(read))).ok).toBe(false);
     expect((await lookUp(call("read_past_chat", { id: "x", title: "T" }), context(read))).ok).toBe(false);
     expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops looking back after so many times in one reply, and only that", async () => {
+    const read = vi.fn(async () => ({}));
+    const reply = context(read);
+    for (let i = 0; i < MEMORY_LOOKUPS; i++) {
+      expect((await lookUp(call("past_chats", { words: "price" }), { ...reply })).ok).toBe(true);
+    }
+    const more = await lookUp(call("read_past_chat", { id: ID, title: "T" }), { ...reply });
+    expect(more).toEqual({ output: expect.stringContaining("Answer from what you have"), ok: false });
+    expect(read).toHaveBeenCalledTimes(MEMORY_LOOKUPS);
+    expect((await lookUp(call("tasks"), reply)).ok).toBe(true);
   });
 
   it("passes the database's own sentence on, and no other error", async () => {

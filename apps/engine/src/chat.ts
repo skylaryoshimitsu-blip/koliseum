@@ -31,7 +31,7 @@ import {
   writeReply, type ChatLine, type ChatTurn, type LookupDeps, type ReplyResult, type ToolLevel,
 } from "../../../packages/core/src/chat/index.ts";
 import { readAttachments } from "../../../packages/core/src/chat/attachments.ts";
-import { LookupError, lookupLabel, lookUp, toolsFor } from "../../../packages/core/src/chat/tools.ts";
+import { LookupError, lookupLabel, lookUp, MEMORY_LOOKUPS, toolsFor } from "../../../packages/core/src/chat/tools.ts";
 
 /** Supabase stops a worker at 150 seconds on the free plan. Settle the reply before that. */
 const WORKER_LIFE_MS = 142_000;
@@ -196,6 +196,7 @@ async function startLookups(
   }
   const { left_usd: budgetUsd, project, cards } = await started.json() as
     Pick<Started, "project" | "cards"> & { left_usd: number };
+  const memory = { left: MEMORY_LOOKUPS };
   const lookups: LookupDeps = {
     tools: toolsFor(turn.model.tools),
     label: lookupLabel,
@@ -205,6 +206,7 @@ async function startLookups(
       signal,
       message: turn.message_id,
       level: turn.model.tools,
+      memory,
       secret: (name) => Deno.env.get(name)?.trim() || undefined,
       rpc: async (name, args, signal) => {
         const response = await asCaller(name, args, signal);
@@ -262,6 +264,7 @@ function systemPrompt(now: Date, context: string | null, level: ToolLevel, start
           : "They only read; you cannot change or start anything, so say where in Koliseum to do it. ") +
         "You also remember through past_chats and read_past_chat, which look through this person's other saved chats: use them when a question leans on " +
         "something said, decided, written or made before, or on facts about this person or their work that are not in this chat. Don't for what needs no memory. " +
+        `Each look costs money and a reply gets ${MEMORY_LOOKUPS} in all, so usually search once, read the one chat that fits best, and stop as soon as you can answer. ` +
         "Talk about what you find here, in your own words, as part of this conversation; never send them to the old chat to read it. " +
         "When two chats differ, the newer one counts. End with one short line naming the chat and its date, its title linked as /chat/ and its id. " +
         "If nothing is found, say so rather than guess. If a result has left_out, say that client's chats are only used from a chat in that client's chat project. " +

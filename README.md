@@ -248,7 +248,7 @@ a link to its source. A client's chats (in a chat project, or with a title, name
 the client, or linked to its project) are only used from a chat in that client's chat
 project. Files attached to old chats are not read. `chat_read_past_chats` is the one
 lookup that runs as security definer, so it can use the search index; it checks for
-the owner first.
+the owner first. A reply may look back 4 times, in short pieces, to keep the cost down.
 
 Models set to `act` can also suggest: make a task, decide an approval, run an
 automation. A suggestion only writes a row in `chat_actions`; the card under the

@@ -23,6 +23,8 @@ export interface LookupContext {
   /** The reply being written, which a suggestion's card belongs to. */
   message: string;
   level: ToolLevel;
+  /** How many more times this reply may look through past chats. Counted down here. */
+  memory: { left: number };
   signal: AbortSignal;
 }
 
@@ -32,6 +34,8 @@ export class LookupError extends Error {}
 interface Tool extends ModelTool {
   /** Only for models allowed to suggest actions. */
   suggests?: true;
+  /** Reads past chats, which costs the most: only so many a reply. */
+  remembers?: true;
   label: (args: Record<string, unknown>) => string;
   run: (args: Record<string, unknown>, context: LookupContext) => Promise<unknown>;
 }
@@ -39,6 +43,7 @@ interface Tool extends ModelTool {
 const LOOKUP_TIMEOUT_MS = 15_000;
 const MAX_OUTPUT = 20_000;
 const LAST_LINES = 25;
+export const MEMORY_LOOKUPS = 4;
 const KINDS = ["deployments", "pull_requests", "commits", "checks"];
 
 const text = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
@@ -131,7 +136,8 @@ const TOOLS: Tool[] = [
   },
   {
     name: "past_chats",
-    description: "Looks through the owner's other saved chats, old ones imported from Claude and ChatGPT too, and gives the ones that fit best with the lines that matched, then the names of others that may fit (also). Use it whenever the answer may lie in something said before. Try other words before saying there is nothing.",
+    remembers: true,
+    description: "Looks through the owner's other saved chats, old ones imported from Claude and ChatGPT too, and gives the ones that fit best with the lines that matched, then the names of others that may fit (also). Use it when the answer may lie in something said before. If nothing fits, try once more with other words.",
     parameters: schema({
       words: { type: "string", description: "2 to 6 telling words that would be in the chat itself: names, things, numbers, and another word for the same thing. No filler." },
     }, ["words"]),
@@ -144,6 +150,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "read_past_chat",
+    remembers: true,
     description: "What was said in one saved chat around one message, or at its end. Read it before you say what was decided: the lines from past_chats are only pieces.",
     parameters: schema({
       id: { type: "string", description: "The chat's id from past_chats." },
@@ -220,6 +227,9 @@ export async function lookUp(
 ): Promise<{ output: string; ok: boolean }> {
   const tool = allowed(context.level).find((t) => t.name === name);
   if (!tool) return { output: "There is no such tool.", ok: false };
+  if (tool.remembers && context.memory.left-- <= 0) {
+    return { output: "That is all the looking back one reply gets. Answer from what you have, and say what is missing.", ok: false };
+  }
   try {
     const signal = AbortSignal.any([context.signal, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)]);
     const output = JSON.stringify(cleaned(await tool.run(args, { ...context, signal })));
