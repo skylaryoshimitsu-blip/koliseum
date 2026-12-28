@@ -14,12 +14,13 @@ import Link from "next/link";
 import {
   ACTIVE_DAYS, activeProjects, connectionFlags, eventsShown, freshness, newWarnings, projectCards, recentRuns, search,
   unassignedByProvider, STALE_AFTER_MINUTES,
-  type TaskAgentRow, type WarningGroup,
+  type ClaudeAgentRow, type TaskAgentRow, type WarningGroup,
 } from "@koliseum/core";
 import { createClient } from "@/lib/supabase/client.ts";
 import { RUNS_WINDOW, type ApprovalView, type HomeData } from "@/lib/shapes.ts";
 import { progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
 import { approveAgentJob, decideApproval } from "@/app/actions.ts";
+import { CLAUDE_STATE } from "./claude-agents.tsx";
 import { EventList, Panel, PROVIDER_LABEL, sinceWords } from "./bits.tsx";
 import { ActivityCard, RunsCard } from "./feeds.tsx";
 import { MorningBrief, SideTabs } from "./side-tabs.tsx";
@@ -107,7 +108,7 @@ export function Home({ data, now, signedInAt }: {
         <SearchResults hits={hits} at={at} onClear={() => setQuery("")} />
       ) : (
         <>
-          <div id="waiting" className="scroll-mt-4"><WaitingOnYou approvals={data.approvals} agents={data.agents} alerts={alerts} at={at} /></div>
+          <div id="waiting" className="scroll-mt-4"><WaitingOnYou approvals={data.approvals} agents={data.agents} claude={data.claudeAgents} alerts={alerts} at={at} /></div>
           {broken.length > 0 ? (
             <Panel title="Connections" tone="warn">
               <p className="m-0 text-[13px]">
@@ -210,8 +211,8 @@ const GATE_LABEL: Record<ApprovalView["approval"]["gateType"], string> = {
   prod_sql: "Prod SQL",
 };
 
-function WaitingOnYou({ approvals, agents, alerts, at }: {
-  approvals: ApprovalView[]; agents: TaskAgentRow[]; alerts: WarningGroup[]; at: Date;
+function WaitingOnYou({ approvals, agents, claude, alerts, at }: {
+  approvals: ApprovalView[]; agents: TaskAgentRow[]; claude: ClaudeAgentRow[]; alerts: WarningGroup[]; at: Date;
 }) {
   return (
     <Panel
@@ -220,13 +221,23 @@ function WaitingOnYou({ approvals, agents, alerts, at }: {
         ? <span className="text-[12px] text-faint">{approvals.length} pending</span>
         : null}
     >
-      {approvals.length + agents.length === 0 ? (
+      {approvals.length + agents.length + claude.length === 0 ? (
         <p className="m-0 text-[13px] text-muted">
           Nothing waiting. Gates the agent raises appear here to approve or reject.
         </p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
           {approvals.map((v) => <ApprovalCard key={v.approval.id} view={v} at={at} />)}
+          {claude.map((a) => (
+            <li key={a.key} className="rounded-[10px] border border-line bg-card p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-[5px] border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">Agent in Claude</span>
+                <Link href={`/agents#at-claude-${a.key}`} className="text-[13px] font-medium text-ink">{a.name}</Link>
+                <span className={`ml-auto text-[12px] ${CLAUDE_STATE[a.state].tone}`}>{CLAUDE_STATE[a.state].says}</span>
+              </div>
+              {a.summary ? <p className="mt-1.5 mb-0 text-[13px] [overflow-wrap:anywhere]">{a.summary}</p> : null}
+            </li>
+          ))}
           {agents.map((t) => (
             <li key={t.approval_id} className="rounded-[10px] border border-line bg-card p-3">
               <div className="flex flex-wrap items-center gap-2">

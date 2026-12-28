@@ -385,6 +385,19 @@ says which setup a start is for, also when changes are asked for on an agent's p
 cannot be removed. Every setup has the same saved instructions (`agent/instructions.ts`), so a
 change to them has to be pasted into each scheduled task.
 
+### Agents that run in Claude
+
+Some agents stay scheduled tasks in Claude, because Koliseum can't start or answer them.
+`claude_agents` has a row for each, with a copy of its schedule; which ones there are is
+recorded in the database and nowhere here. Each one's instructions in Claude tell it to call
+`report_claude_agent` when it starts and when it ends or needs the owner, through the owner's
+Supabase connection. No sign-in may call it, the owner's included.
+
+The `claude-agents` pg_cron job looks every five minutes. One that was due half an hour ago and
+said nothing **didn't run**; one that started and said nothing for three hours **went quiet**.
+Both raise an alert, and so does one that waits for the owner. A time changed or paused in
+Claude has to be changed in the table too.
+
 ### New projects
 
 **New project** on Home takes a name and what it should do, and shows what will be made.

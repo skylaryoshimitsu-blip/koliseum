@@ -82,6 +82,9 @@ already starts. The exit test passed on December 25, 2026.
 
 Merging stays with Golden, and agents cannot change databases or settings.
 
+Agents that run in Claude on their own schedule stay there. The Agents page shows what each
+one last did, and an alert says when one needs Golden or didn't run.
+
 - Exit test: a weekly maintenance agent on Zenyra Pipeline proposes a fix on schedule,
   and it goes live, all from Koliseum.
 

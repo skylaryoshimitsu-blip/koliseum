@@ -12,7 +12,7 @@ import {
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
   type RunView, type ScheduledAgent,
-  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type AlertRow, type NoticeKind, type NoticeRow, type ReportRow, type TaskAgentRow, type WebSwitch,
+  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ClaudeAgentRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type AlertRow, type NoticeKind, type NoticeRow, type ReportRow, type TaskAgentRow, type WebSwitch,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import {
@@ -30,10 +30,12 @@ const readProject = (row: unknown): Project => ({
   ...toProject(row as ProjectRow), hidden: (row as { hidden?: boolean }).hidden ?? false,
 });
 
+const CLAUDE_AGENT = "key, name, task_id, schedule, next_due_at, state, summary, session_id, reported_at, handled_at";
+
 export async function loadHome(): Promise<HomeData> {
   const supabase = await createClient();
 
-  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs, warnings, agents, schedule, tasks, chatSpend, agentSpend, periodSpend, specAgents] =
+  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs, warnings, agents, schedule, tasks, chatSpend, agentSpend, periodSpend, specAgents, claudeAgents] =
     await Promise.all([
       supabase.from("projects").select("*"),
       supabase.from("resources").select("*").eq("archived", false),
@@ -79,6 +81,7 @@ export async function loadHome(): Promise<HomeData> {
       supabase.from("agent_spend").select("*").maybeSingle(),
       supabase.from("spend_by_period").select("*").order("starts", { ascending: false }),
       supabase.from("spec_agents").select("approval_id, agent_repo"),
+      supabase.from("claude_agents").select(CLAUDE_AGENT).in("state", ["waiting", "failed", "missed", "quiet"]).is("handled_at", null).order("name"),
     ]);
 
   const settingsMap: Record<string, unknown> = {};
@@ -94,6 +97,7 @@ export async function loadHome(): Promise<HomeData> {
 
   return {
     schedule: (schedule.data ?? []) as ScheduledAgent[],
+    claudeAgents: (claudeAgents.data ?? []) as ClaudeAgentRow[],
     tasks: ((tasks.data ?? []) as unknown as {
       id: string; title: string; status: string; updated_at: string;
       projects: { name: string } | null; approvals: { id: string } | null;
@@ -378,11 +382,12 @@ export async function loadAutomations(now: Date): Promise<AutomationsData> {
 /** Every agent with its latest job, and the projects a new one can have. */
 export async function loadAgents(): Promise<AgentsData> {
   const supabase = await createClient();
-  const [agents, projects, hidden, setups] = await Promise.all([
+  const [agents, projects, hidden, setups, claude] = await Promise.all([
     supabase.from("agent_list").select("*").order("created_at"),
     supabase.rpc("agent_projects"),
     supabase.from("projects").select("id").eq("hidden", true),
     supabase.from("agent_setups").select("id, name, key").order("created_at"),
+    supabase.from("claude_agents").select(CLAUDE_AGENT).order("name"),
   ]);
   const rows = (agents.data ?? []) as AgentRow[];
   const ids = rows.flatMap((r) => r.last_approval_id ?? []);
@@ -394,6 +399,7 @@ export async function loadAgents(): Promise<AgentsData> {
     projects: ((projects.data ?? []) as AgentsData["projects"]).filter((p) =>
       !hidden.data?.some((h) => h.id === p.id) || rows.some((r) => r.project_id === p.id)),
     setups: (setups.data ?? []) as AgentsData["setups"],
+    claude: (claude.data ?? []) as ClaudeAgentRow[],
   };
 }
 
