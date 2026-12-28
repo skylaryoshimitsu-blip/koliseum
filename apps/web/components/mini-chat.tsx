@@ -19,7 +19,7 @@ const KEPT = "mini-chat";
 const WITHOUT = ["/chat", "/sign-in", "/mfa"];
 const NOTHING: OpenChat = {
   conversation: null, messages: [], specs: [], cards: [], agents: [], files: [],
-  models: [], providers: [], selectedModel: "", spentUsd: 0, capUsd: 0,
+  models: [], providers: [], selectedModel: "", web: "off", spentUsd: 0, capUsd: 0,
 };
 
 const keep = (id: string | null) => {

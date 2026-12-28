@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   FILE_LIMITS,
   type ChatCardRow, type ChatLine, type ChatModelRow, type ChatSpecRow, type ConversationRow, type Lookup,
-  type MessageRow, type MessageStatus, type TaskAgentRow,
+  type MessageRow, type MessageStatus, type TaskAgentRow, type WebSwitch,
 } from "@koliseum/core";
 import { stopReply } from "@/app/actions.ts";
 import type { OpenChat } from "@/lib/shapes.ts";
@@ -54,6 +54,8 @@ export function useChatTurn(data: OpenChat, onStarted: (id: string) => void, lin
   const { conversation, messages, cards, agents, models } = data;
   const [picked, setModel] = useState<string | null>(null);
   const model = picked ?? data.selectedModel;
+  const [webPicked, setWeb] = useState<boolean | null>(null);
+  const web: WebSwitch = data.web === "never" || webPicked === null ? data.web : webPicked ? "on" : "off";
   const [draft, setDraft] = useState("");
   const [attached, setAttached] = useState<DraftFile[]>([]);
   const [preparing, setPreparing] = useState(false);
@@ -119,6 +121,8 @@ export function useChatTurn(data: OpenChat, onStarted: (id: string) => void, lin
           conversation: conversationId, model, content,
           project: link.project, context: link.context && link.project !== null,
           files: files.map(({ id, name }) => ({ path: id, name })),
+          // Saved with the message, so what the switch showed is what the reply was given.
+          ...(webPicked === null ? {} : { web: webPicked }),
         }),
       });
       if (!response.ok || !response.body) {
@@ -165,7 +169,7 @@ export function useChatTurn(data: OpenChat, onStarted: (id: string) => void, lin
 
   const stoppable = live?.messageId ?? messages.find((m) => m.status === "streaming")?.id;
   return {
-    data, model, setModel, draft, setDraft, attached, setAttached, preparing, error,
+    data, model, setModel, web, setWeb, draft, setDraft, attached, setAttached, preparing, error,
     live, shown, busy, canRetry, unreadable, canSend, stoppable, attach, send, submit, stop,
   };
 }
@@ -245,7 +249,7 @@ export function Thread({ turn, className, follow = false }: {
 
 /** The box to write in, with what goes wrong above it. */
 export function Composer({ turn, rows }: { turn: ChatTurn; /** Its height while empty. */ rows: number }) {
-  const { data: { models }, model, draft, setDraft, attached, setAttached, preparing, error, busy, canRetry, unreadable, canSend, stoppable } = turn;
+  const { data: { models }, model, web, setWeb, draft, setDraft, attached, setAttached, preparing, error, busy, canRetry, unreadable, canSend, stoppable } = turn;
   const picker = useRef<HTMLInputElement>(null);
   return (
     <div className="flex flex-col gap-2">
@@ -282,6 +286,19 @@ export function Composer({ turn, rows }: { turn: ChatTurn; /** Its height while 
           className={`${ICON} text-ink disabled:opacity-50 ${preparing ? "animate-pulse" : ""}`}
         >
           <Icon><path d="M12 5v14M5 12h14" /></Icon>
+        </button>
+        <button
+          type="button" aria-label="Use the web" aria-pressed={web === "on"} disabled={web === "never"}
+          title={WEB_TITLE[web]} onClick={() => setWeb(web !== "on")}
+          className={web === "on"
+            ? "flex h-9 flex-none items-center gap-1.5 rounded-full border border-accent bg-transparent px-2.5 text-[13px] whitespace-nowrap text-accent hover:bg-card-raised"
+            : `${ICON} text-ink disabled:opacity-40`}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3c2.6 2.6 3.8 5.7 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.7-3.8-9S9.4 5.6 12 3z" />
+          </svg>
+          {web === "on" ? "Web on" : null}
         </button>
         <textarea
           value={draft}
@@ -329,6 +346,12 @@ export function Composer({ turn, rows }: { turn: ChatTurn; /** Its height while 
     </div>
   );
 }
+
+const WEB_TITLE: Record<WebSwitch, string> = {
+  on: "This chat may use the web. Turn it off",
+  off: "Let this chat use the web",
+  never: "The web stays off in a client's chats",
+};
 
 const ICON = "flex size-10 flex-none items-center justify-center rounded-[10px] border-0 bg-transparent p-0 hover:bg-card-raised";
 

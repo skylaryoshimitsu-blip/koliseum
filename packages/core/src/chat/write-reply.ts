@@ -8,7 +8,8 @@ import type {
   ModelMessage, ModelsAdapter, ModelStopReason, ModelTool, ModelToolCall, ModelToolRound, ModelUsage,
 } from "../adapters/models.ts";
 import { costUsd, estimateUsage } from "./cost.ts";
-import type { ChatTurn, Lookup, MessageStatus, ReplyResult } from "./types.ts";
+import type { LookupResult } from "./tools.ts";
+import type { ChatTurn, Lookup, MessageStatus, ReplyResult, WebSource } from "./types.ts";
 
 export interface WriteReplyDeps {
   turn: ChatTurn;
@@ -28,8 +29,10 @@ export interface WriteReplyDeps {
 
 export interface LookupDeps {
   tools: ModelTool[];
+  /** Tidies a call before anything is kept, shown or run from it. */
+  prepare?: (call: ModelToolCall) => ModelToolCall;
   label: (call: ModelToolCall) => string;
-  run: (call: ModelToolCall, signal: AbortSignal) => Promise<{ output: string; ok: boolean }>;
+  run: (call: ModelToolCall, signal: AbortSignal) => Promise<LookupResult>;
   onLookup: (label: string) => void;
   /** What was left of the month's limit when the reply began. */
   budgetUsd: number;
@@ -51,6 +54,7 @@ export async function writeReply(deps: WriteReplyDeps): Promise<ReplyResult> {
   const deadline = Date.now() + timeLimitMs;
   const rounds: ModelToolRound[] = [];
   const lookups: Lookup[] = [];
+  const sources: WebSource[] = [];
   const total: ModelUsage = { inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0 };
   let ran = false;
   let cost = 0;
@@ -138,15 +142,19 @@ export async function writeReply(deps: WriteReplyDeps): Promise<ReplyResult> {
     return wants;
   };
 
-  const lookUpAll = (calls: ModelToolCall[], { run, label, onLookup }: LookupDeps) =>
-    Promise.all(calls.map(async (call, i) => {
+  const lookUpAll = (calls: ModelToolCall[], { prepare, run, label, onLookup }: LookupDeps) =>
+    Promise.all(calls.map(async (asked, i) => {
+      const call = prepare?.(asked) ?? asked;
       if (i >= MAX_CALLS) return { id: call.id, output: `Ask for at most ${MAX_CALLS} lookups at a time.`, ok: false };
       const lookup: Lookup = {
         tool: call.name.slice(0, 60), args: call.arguments, label: label(call), ok: null, at: new Date().toISOString(),
       };
       lookups.push(lookup);
       onLookup(lookup.label);
-      const { output, ok } = await run(call, abort.signal);
+      const { output, ok, ...more } = await run(call, abort.signal);
+      cost += more.costUsd ?? 0;
+      estimated ||= more.estimated ?? false;
+      sources.push(...more.sources ?? []);
       if (!status) lookup.ok = ok;
       return { id: call.id, output, ok };
     }));
@@ -167,6 +175,12 @@ export async function writeReply(deps: WriteReplyDeps): Promise<ReplyResult> {
       }
       rounds.push({ asked: wants.asked, results: await lookUpAll(wants.calls, looking) });
       if (status) break;
+    }
+    // The pages an answer came from are always linked, also when the model left them out.
+    if (!status && stop === "complete" && content && sources.length > 0 && !sources.some((s) => content.includes(s.url))) {
+      const links = `\n\nSources: ${sources.map((s) => `[${s.title}](${s.url})`).join(" · ")}`;
+      content += links;
+      onText(links);
     }
   } finally {
     clearTimeout(limit);

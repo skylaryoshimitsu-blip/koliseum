@@ -7,7 +7,7 @@
  */
 
 import type {
-  AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, NoticeKind, Project, Resource, Run, StoredEvent, SyncState, ScheduledAgent, TaskAgentRow, TodayTask,
+  AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, NoticeKind, Project, Resource, Run, StoredEvent, SyncState, ScheduledAgent, TaskAgentRow, TodayTask, WebSwitch,
 } from "@koliseum/core";
 
 /** How many events and runs a card shows at a time, and their own pages. */
@@ -148,6 +148,8 @@ export interface OpenChat {
   models: ChatModelRow[];
   providers: ModelProviderRow[];
   selectedModel: string;
+  /** Whether it may use the web. A new chat may not until switched on. */
+  web: WebSwitch;
   spentUsd: number;
   capUsd: number;
 }
