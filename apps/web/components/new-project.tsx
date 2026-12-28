@@ -7,8 +7,9 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { NewProjectPlan, NewProjectResult } from "@koliseum/core";
 import type { UnfinishedProject } from "@/lib/shapes.ts";
-import { approveAgentJob } from "@/app/actions.ts";
+import { approveAgentJob, type ActionResult } from "@/app/actions.ts";
 import { callFunction, wordsOf } from "@/lib/call-function.ts";
+import { useSlowStart } from "./agent-work.tsx";
 import { Panel, QUIET, SOLID } from "./bits.tsx";
 
 const FIELD = "rounded-[8px] border border-line-strong bg-field px-3 py-2 text-[14px] text-ink";
@@ -116,10 +117,12 @@ function Done({ name, created }: { name: string; created: Created }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const slow = useSlowStart();
   const begin = () => {
     setError(null);
     start(async () => {
-      const result = await approveAgentJob(created.approvalId).catch(() => ({ ok: false, error: undefined }));
+      const result = await approveAgentJob(created.approvalId).catch((): ActionResult => ({ ok: false }));
+      if (slow.is(result)) return;
       if (result.ok) router.push(`/tasks/${created.approvalId}`);
       else setError(result.error ?? "That did not go through. Try again.");
     });
@@ -136,8 +139,8 @@ function Done({ name, created }: { name: string; created: Created }) {
       </p>
       {error ? <p role="alert" className="mt-3 mb-0 text-[13px] text-bad">{error}</p> : null}
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button type="button" disabled={busy} onClick={begin} className={SOLID}>{busy ? "Starting…" : "Start the agent"}</button>
-        <span className="text-[12px] text-muted">Or later: it waits for you on Home.</span>
+        <button type="button" disabled={busy || slow.waiting} onClick={begin} className={SOLID}>{busy ? "Starting…" : "Start the agent"}</button>
+        {slow.note ?? <span className="text-[12px] text-muted">Or later: it waits for you on Home.</span>}
       </div>
     </Panel>
   );

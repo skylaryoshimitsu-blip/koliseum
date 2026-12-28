@@ -64,6 +64,20 @@ export async function stopReply(messageId: string): Promise<ActionResult> {
 export interface ActionResult {
   ok: boolean;
   error?: string;
+  /** No answer came, so it may still go through. */
+  slow?: boolean;
+}
+
+/** What to say when a tap that can start an agent did not come back with a yes. */
+function startFailed({ error, status }: { error: { message: string; code?: string } | null; status: number }): ActionResult | null {
+  if (!error) return null;
+  // The database gave up on it, or never got to it.
+  if (["57014", "PGRST003"].includes(error.code ?? "")) {
+    return { ok: false, error: "Koliseum was too busy, so nothing was done. Try again in a minute." };
+  }
+  // Only the way there gave up. The database may still get to it.
+  if (!error.code && (status === 0 || status >= 500)) return { ok: false, slow: true };
+  return { ok: false, error: error.message };
 }
 
 /** Files a chat under a project, or none, with its tags. */
@@ -141,8 +155,8 @@ export async function sendAsSpec(messageId: string, title: string, spec: string)
 /** Does what a card under a reply says. The database settles a card only once. */
 export async function confirmChatAction(cardId: string, start = false): Promise<ActionResult> {
   const supabase = await createClient();
-  const { error } = await supabase.rpc("confirm_chat_action", { action: cardId, start });
-  if (error) return { ok: false, error: error.message };
+  const failed = startFailed(await supabase.rpc("confirm_chat_action", { action: cardId, start }));
+  if (failed) return failed;
   revalidatePath("/");
   revalidatePath("/settings/automations");
   return { ok: true };
@@ -151,8 +165,8 @@ export async function confirmChatAction(cardId: string, start = false): Promise<
 /** Starts an agent on an approved spec. The database refuses a second one. */
 export async function startAgent(approvalId: string): Promise<ActionResult> {
   const supabase = await createClient();
-  const { error } = await supabase.rpc("start_agent", { approval: approvalId });
-  if (error) return { ok: false, error: error.message };
+  const failed = startFailed(await supabase.rpc("start_agent", { approval: approvalId }));
+  if (failed) return failed;
   revalidatePath("/");
   return { ok: true };
 }
@@ -249,8 +263,8 @@ export async function handleClaudeAgent(agent: string): Promise<ActionResult> {
 /** Approves an agent's waiting job and starts it. When it cannot start, it keeps waiting. */
 export async function approveAgentJob(approvalId: string): Promise<ActionResult> {
   const supabase = await createClient();
-  const { error } = await supabase.rpc("approve_agent_job", { approval: approvalId });
-  if (error) return { ok: false, error: error.message };
+  const failed = startFailed(await supabase.rpc("approve_agent_job", { approval: approvalId }));
+  if (failed) return failed;
   revalidatePath("/");
   revalidatePath("/agents");
   return { ok: true };
@@ -259,8 +273,8 @@ export async function approveAgentJob(approvalId: string): Promise<ActionResult>
 /** Gives an agent its job now: makes the task, approved, and starts the session. */
 export async function runAgent(agentId: string): Promise<ActionResult> {
   const supabase = await createClient();
-  const { error } = await supabase.rpc("run_agent", { agent: agentId });
-  if (error) return { ok: false, error: error.message };
+  const failed = startFailed(await supabase.rpc("run_agent", { agent: agentId }));
+  if (failed) return failed;
   revalidatePath("/");
   revalidatePath("/agents");
   return { ok: true };

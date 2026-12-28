@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import type { ChatCardRow, ChatSpecRow, TaskAgentRow } from "@koliseum/core";
 import { useRefresh } from "./refresh.tsx";
-import { AgentWork, startEffect, TaskAgent } from "./agent-work.tsx";
+import { AgentWork, startEffect, TaskAgent, useSlowStart } from "./agent-work.tsx";
 import { RUN_STATUS_LABEL, RunStatusDot } from "./bits.tsx";
 import { confirmChatAction, dismissChatAction, type ActionResult } from "@/app/actions.ts";
 
@@ -24,11 +24,16 @@ export function ChatCard({ card, spec, task }: {
   const refresh = useRefresh();
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const run = (action: (id: string) => Promise<ActionResult>) => {
+  const slow = useSlowStart();
+  const run = (action: (id: string) => Promise<ActionResult>, startsAgent = false) => {
     setError(null);
     start(async () => {
       const result = await action(card.id);
-      if (!result.ok) setError(result.error ?? "That did not go through. Try again.");
+      if (startsAgent && slow.is(result)) return refresh();
+      if (!result.ok) {
+        setError(result.slow ? "No answer came, so it may have gone through. Look again before you retry."
+          : result.error ?? "That did not go through. Try again.");
+      }
       refresh();
     });
   };
@@ -64,8 +69,8 @@ export function ChatCard({ card, spec, task }: {
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => run((id) => confirmChatAction(id, starts))}
+                disabled={busy || slow.waiting}
+                onClick={() => run((id) => confirmChatAction(id, starts), starts || card.kind === "start")}
                 className="rounded-[8px] border-0 bg-accent px-3.5 py-2 text-[13px] font-semibold text-ground disabled:opacity-50"
               >
                 {busy ? "Working…" : starts ? "Approve and start" : "Confirm"}
@@ -73,7 +78,7 @@ export function ChatCard({ card, spec, task }: {
               {starts ? (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || slow.waiting}
                   onClick={() => run((id) => confirmChatAction(id))}
                   className="rounded-[8px] border border-line-strong bg-card px-3.5 py-2 text-[13px] text-ink disabled:opacity-50"
                 >
@@ -82,12 +87,13 @@ export function ChatCard({ card, spec, task }: {
               ) : null}
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || slow.waiting}
                 onClick={() => run(dismissChatAction)}
                 className="rounded-[8px] border border-line-strong bg-card px-3.5 py-2 text-[13px] text-ink disabled:opacity-50"
               >
                 Dismiss
               </button>
+              {slow.note}
             </div>
           </>
         )}
