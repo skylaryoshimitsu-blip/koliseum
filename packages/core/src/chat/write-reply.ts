@@ -58,6 +58,7 @@ export async function writeReply(deps: WriteReplyDeps): Promise<ReplyResult> {
   const total: ModelUsage = { inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0 };
   let ran = false;
   let cost = 0;
+  let web = 0;
   let estimated = false;
   let content = "";
   let stop: ModelStopReason | null = null;
@@ -152,7 +153,9 @@ export async function writeReply(deps: WriteReplyDeps): Promise<ReplyResult> {
       lookups.push(lookup);
       onLookup(lookup.label);
       const { output, ok, ...more } = await run(call, abort.signal);
+      // Only the web charges for a look-up.
       cost += more.costUsd ?? 0;
+      web += more.costUsd ?? 0;
       estimated ||= more.estimated ?? false;
       sources.push(...more.sources ?? []);
       if (!status) lookup.ok = ok;
@@ -197,6 +200,7 @@ export async function writeReply(deps: WriteReplyDeps): Promise<ReplyResult> {
     cache_write_tokens: ran ? total.cacheWriteTokens : null,
     output_tokens: ran ? total.outputTokens : null,
     cost_usd: cost,
+    web_usd: web,
     cost_estimated: estimated,
     lookups,
   };

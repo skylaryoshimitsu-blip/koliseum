@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { todayView, type ScheduledAgent, type TodayTask } from "@koliseum/core";
-import type { AiSpend } from "@/lib/shapes.ts";
+import type { AiSpend, SpendPeriod } from "@/lib/shapes.ts";
 import { clockWords } from "./bits.tsx";
 import { SideTab } from "./side-tabs.tsx";
 
@@ -69,6 +69,44 @@ function Row({ href, title, project, when }: { href: string | null; title: strin
 
 const usd = (n: number) => (n > 0 && n < 0.01 ? "under $0.01" : `$${n.toFixed(2)}`);
 
+const cell = (n: number) => (n === 0 ? "–" : n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
+
+/** "2026-12-28" as "Dec 28". */
+const shortDay = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+function ByWeek({ weeks, month, name }: { weeks: SpendPeriod[]; month: SpendPeriod | null; name: string }) {
+  const row = (label: string, p: SpendPeriod) => (
+    <>
+      <th scope="row" className="py-1 pr-1 text-left font-normal">{label}</th>
+      <td className="py-1 pl-1 text-right">{cell(p.chats)}</td>
+      <td className="py-1 pl-1 text-right">{cell(p.web)}</td>
+      <td className="py-1 pl-1 text-right">{cell(p.agents)}</td>
+      <td className="py-1 pl-1 text-right font-semibold text-ink">{cell(p.chats + p.web + p.agents)}</td>
+    </>
+  );
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <table className="w-full border-collapse text-[12px] text-muted tabular-nums">
+        <caption className="pb-1 text-left text-[13px] text-ink">By week</caption>
+        <thead>
+          <tr className="text-faint">
+            <th scope="col" className="pr-1 text-left font-normal">From</th>
+            {["Chats", "Web", "Agents", "Total"].map((h) => (
+              <th key={h} scope="col" className="pl-1 text-right font-normal">{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{weeks.map((w) => <tr key={w.starts}>{row(shortDay(w.starts), w)}</tr>)}</tbody>
+        {month ? <tfoot><tr className="border-t border-line">{row(name, month)}</tr></tfoot> : null}
+      </table>
+      <p className="mt-1 mb-0 text-[12px] text-faint">
+        Weeks start on Monday and can run into another month. A session counts in the week it started.
+      </p>
+    </div>
+  );
+}
+
 /** The month's spend in the top bar; a click opens what it is made of. */
 export function Spend({ spend, cap, at }: { spend: AiSpend | null; cap: number | null; at: Date }) {
   const [open, setOpen] = useState(false);
@@ -126,6 +164,7 @@ export function Spend({ spend, cap, at }: { spend: AiSpend | null; cap: number |
             : `${sessions} session${sessions === 1 ? "" : "s"} at Claude's list prices. This is usage, not a bill.`}
           {priced < sessions ? ` ${sessions - priced} without a cost.` : ""}
         </p>
+        {spend.weeks.length > 0 ? <ByWeek weeks={spend.weeks} month={spend.month} name={month} /> : null}
       </div>
     </div>
   );

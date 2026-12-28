@@ -195,6 +195,8 @@ export interface MessageRow {
   cache_write_tokens: number | null;
   output_tokens: number | null;
   cost_usd: number | null;
+  /** The part of cost_usd that went on reading the web. */
+  web_usd: number;
   cost_estimated: boolean;
   lookups: Lookup[];
   created_at: Timestamp;
@@ -232,7 +234,7 @@ export interface HistoryMessage {
 /** The columns a finished reply fills in. */
 export type ReplyResult = Pick<MessageRow,
   | "content" | "status" | "error" | "input_tokens" | "cached_input_tokens"
-  | "cache_write_tokens" | "output_tokens" | "cost_usd" | "cost_estimated" | "lookups">;
+  | "cache_write_tokens" | "output_tokens" | "cost_usd" | "web_usd" | "cost_estimated" | "lookups">;
 
 /** One line of the function's answer: newline-delimited JSON. */
 export type ChatLine =

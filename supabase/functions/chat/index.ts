@@ -341,6 +341,7 @@ async function writeReply(deps) {
   const total = { inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0 };
   let ran = false;
   let cost = 0;
+  let web = 0;
   let estimated = false;
   let content = "";
   let stop = null;
@@ -432,6 +433,7 @@ ${event.text}` : event.text;
     onLookup(lookup.label);
     const { output, ok, ...more } = await run(call, abort.signal);
     cost += more.costUsd ?? 0;
+    web += more.costUsd ?? 0;
     estimated ||= more.estimated ?? false;
     sources.push(...more.sources ?? []);
     if (!status) lookup.ok = ok;
@@ -474,6 +476,7 @@ Sources: ${sources.map((s) => `[${s.title}](${s.url})`).join(" \xB7 ")}`;
     cache_write_tokens: ran ? total.cacheWriteTokens : null,
     output_tokens: ran ? total.outputTokens : null,
     cost_usd: cost,
+    web_usd: web,
     cost_estimated: estimated,
     lookups
   };
@@ -1468,6 +1471,7 @@ function notStarted(error) {
     cache_write_tokens: null,
     output_tokens: null,
     cost_usd: 0,
+    web_usd: 0,
     cost_estimated: false,
     lookups: []
   };
