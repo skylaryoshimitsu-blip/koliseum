@@ -57,12 +57,12 @@ describe("lookUp", () => {
   it("looks through past chats for the reply being written, and reads one", async () => {
     const read = vi.fn(async () => ({}));
     await lookUp(call("past_chats", { words: " vending price ", message: "other" }), context(read));
-    await lookUp(call("read_past_chat", { id: ID, title: "T", at: 7 }), context(read));
+    await lookUp(call("read_past_chat", { id: ID, title: "T", words: "setup fee", at: 7 }), context(read));
     await lookUp(call("read_past_chat", { id: ID, title: "T", at: "7; drop" }), context(read));
     expect(read.mock.calls.map((c) => (c as unknown[]).slice(0, 2))).toEqual([
       ["chat_read_past_chats", { message: "m1", words: "vending price" }],
-      ["chat_read_past_chat", { message: "m1", chat: ID, around: 7 }],
-      ["chat_read_past_chat", { message: "m1", chat: ID, around: null }],
+      ["chat_read_past_chat", { message: "m1", chat: ID, around: 7, words: "setup fee" }],
+      ["chat_read_past_chat", { message: "m1", chat: ID, around: null, words: null }],
     ]);
     expect((await lookUp(call("past_chats", { words: " " }), context(read))).ok).toBe(false);
     expect((await lookUp(call("read_past_chat", { id: "x", title: "T" }), context(read))).ok).toBe(false);

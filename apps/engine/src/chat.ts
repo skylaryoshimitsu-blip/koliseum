@@ -265,6 +265,7 @@ function systemPrompt(now: Date, context: string | null, level: ToolLevel, start
         "You also remember through past_chats and read_past_chat, which look through this person's other saved chats: use them when a question leans on " +
         "something said, decided, written or made before, or on facts about this person or their work that are not in this chat. Don't for what needs no memory. " +
         `Each look costs money and a reply gets ${MEMORY_LOOKUPS} in all, so usually search once, read the one chat that fits best, and stop as soon as you can answer. ` +
+        "If a chat has messages from different days on it, the latest decision is the one that holds. " +
         "Talk about what you find here, in your own words, as part of this conversation; never send them to the old chat to read it. " +
         "When two chats differ, the newer one counts. End with one short line naming the chat and its date, its title linked as /chat/ and its id. " +
         "If nothing is found, say so rather than guess. If a result has left_out, say that client's chats are only used from a chat in that client's chat project. " +
