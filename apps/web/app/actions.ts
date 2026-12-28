@@ -250,6 +250,15 @@ export async function setAgentPaused(agentId: string, paused: boolean): Promise<
   return { ok: true };
 }
 
+/** Marks database warnings safe, or takes the mark back. */
+export async function setWarningsSafe(warnings: string[], safe: boolean): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_warnings_safe", { warnings, safe });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/");
+  return { ok: true };
+}
+
 /** The owner has dealt with what an agent in Claude was waiting for, or with one that went wrong. */
 export async function handleClaudeAgent(agent: string): Promise<ActionResult> {
   const supabase = await createClient();

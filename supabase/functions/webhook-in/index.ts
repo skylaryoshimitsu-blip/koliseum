@@ -790,11 +790,12 @@ function decide(resources, events, connections, warnings = []) {
   if (ciFailure) {
     return { health: "failing", reason: `CI failed: ${ciFailure.title}` };
   }
-  const [worst] = warnings;
+  const open = warnings.filter((w) => !w.safeAt);
+  const [worst] = open;
   if (worst) {
     return {
       health: "warning",
-      reason: warnings.length === 1 ? `Database warning: ${worst.title}` : `${warnings.length} database warnings, including ${worst.title}`
+      reason: open.length === 1 ? `Database warning: ${worst.title}` : `${open.length} database warnings, including ${worst.title}`
     };
   }
   const broken = connections.filter(
@@ -1680,13 +1681,15 @@ var toAutomation = (r) => ({
   probationUntil: r.probation_until
 });
 var toDatabaseWarning = (r) => ({
+  id: r.id,
   resourceId: r.resource_id,
   key: r.key,
   category: r.category,
   severity: r.severity,
   title: r.title,
   newAt: r.new_at,
-  checkedAt: r.checked_at
+  checkedAt: r.checked_at,
+  safeAt: r.safe_at
 });
 
 // ../../packages/core/src/store/postgrest.ts

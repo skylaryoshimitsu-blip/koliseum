@@ -183,6 +183,10 @@ open in `database_warnings`: one row per table, function or setting, deleted onc
 cleared. Project health reads those rows, and Home shows the ones found as new in
 the last seven days. The first check of a database only records what is there.
 
+The owner can mark a warning safe on Home (`set_warnings_safe`, second factor needed). It
+leaves Home and stops counting towards the project's status at the next sync. The check never
+writes the mark, so it stays until the warning is cleared.
+
 Failed-deploy triage reads a failed deployment and its build log from Vercel,
 read-only, hides anything that looks like a credential, and files one row in
 `tasks` per deployment. It posts to #approvals as the Koliseum bot, since only a
