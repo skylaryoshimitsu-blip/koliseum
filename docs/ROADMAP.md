@@ -124,6 +124,15 @@ Agents do everything in between.
 
 - Exit test: a real hand-off goes live with Golden only tapping twice.
 
+## Deep research in chat
+
+**Status: built, not live yet.** Chat offers a research card when a question needs real
+digging, on any subject and without a switch. A researcher works in the background and its
+report comes back into the chat with sources, inside a spending limit. Never in a client's
+chat.
+
+- Exit test: a real question comes back as a report Golden can use.
+
 ## Phase 7: Communication and prospecting inbox
 
 **Status: moved to Zenyra Pipeline, after Koliseum is fully set up.** Step 1, LinkedIn

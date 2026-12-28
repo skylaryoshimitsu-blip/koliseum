@@ -81,8 +81,9 @@ function ByWeek({ weeks, month, name }: { weeks: SpendPeriod[]; month: SpendPeri
       <th scope="row" className="py-1 pr-1 text-left font-normal">{label}</th>
       <td className="py-1 pl-1 text-right">{cell(p.chats)}</td>
       <td className="py-1 pl-1 text-right">{cell(p.web)}</td>
+      <td className="py-1 pl-1 text-right">{cell(p.research)}</td>
       <td className="py-1 pl-1 text-right">{cell(p.agents)}</td>
-      <td className="py-1 pl-1 text-right font-semibold text-ink">{cell(p.chats + p.web + p.agents)}</td>
+      <td className="py-1 pl-1 text-right font-semibold text-ink">{cell(p.chats + p.web + p.research + p.agents)}</td>
     </>
   );
   return (
@@ -92,7 +93,7 @@ function ByWeek({ weeks, month, name }: { weeks: SpendPeriod[]; month: SpendPeri
         <thead>
           <tr className="text-faint">
             <th scope="col" className="pr-1 text-left font-normal">From</th>
-            {["Chats", "Web", "Agents", "Total"].map((h) => (
+            {["Chats", "Web", "Research", "Agents", "Total"].map((h) => (
               <th key={h} scope="col" className="pl-1 text-right font-normal">{h}</th>
             ))}
           </tr>

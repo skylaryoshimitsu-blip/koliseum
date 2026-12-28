@@ -262,6 +262,20 @@ addresses the owner did not type are taken out, and what was sent is listed unde
 Once a page has answered, every other tool is closed for that reply, so text on a page cannot
 reach old chats or raise a card. A reply gets 3 questions; their cost is part of the reply's.
 
+A question that needs real digging can be offered as deep research, with the web switch on or
+off but never in a client's chat. `suggest_research` leaves a card with the brief, a model and
+a spending limit. Start research calls `start_research`, which checks the limit against what is
+left of the month's, and the `research` function hands the brief, and nothing else, to a
+researcher on Anthropic's servers ([Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview),
+in beta) whose only tools are web search and reading a page (`chat/research.ts`). Nobody waits
+for it: pg_cron calls the function each minute, which takes one look and saves how it stands in
+`research_jobs`. Anthropic enforces the limit: the session starts with 80% of it, and the rest
+is released for writing up when the money or the time is up, or when it is stopped. The last
+step can go slightly over. The report becomes a message in the chat, an alert is raised, and
+Anthropic's copy is deleted. The researcher itself is made on first use, and again when its
+instructions change; its ids are the `research_setup` setting. Needs the `ANTHROPIC_API_KEY`
+that chat uses. What it cost counts in the month's chat limit, as Research in the AI spend box.
+
 Models set to `act` can also suggest: make a task, decide an approval, run an
 automation. A suggestion only writes a row in `chat_actions`; the card under the
 reply reads the real approval or automation from `chat_cards`. The page's Confirm

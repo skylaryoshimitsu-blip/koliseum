@@ -6,13 +6,14 @@
  * the page checks the session before calling any of this.
  */
 
+import { cache } from "react";
 import {
   automationViews, manilaDayStart, NEW_WARNING_DAYS, readWorkReport, recentRuns, reportPdf, reportTitle, toApproval, toAutomation, toConnection, toDatabaseWarning, toProject, toResource, toRun, toStoredEvent, toSyncState,
   type AgentRow, type ApprovalRow, type AutomationRow, type AutomationStatsRow, type ConnectionRow, type DatabaseWarningRow, type ProjectRow,
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
   type RunView, type ScheduledAgent,
-  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ClaudeAgentRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type AlertRow, type NoticeKind, type NoticeRow, type ReportRow, type TaskAgentRow, type WebSwitch,
+  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ClaudeAgentRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type AlertRow, type NoticeKind, type NoticeRow, type ReportRow, type ResearchRow, type TaskAgentRow, type WebSwitch,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import {
@@ -92,8 +93,8 @@ export async function loadHome(): Promise<HomeData> {
   const brief = ((briefs.data ?? []) as { output: string | null; started_at: string }[])[0];
 
   const month = agentSpend.data as { month_usd: number; sessions: number; priced: number } | null;
-  const periods = (periodSpend.data as { period: string; starts: string; chats_usd: number; web_usd: number; agents_usd: number }[] | null)
-    ?.map((p) => ({ period: p.period, starts: p.starts, chats: Number(p.chats_usd), web: Number(p.web_usd), agents: Number(p.agents_usd) }));
+  const periods = (periodSpend.data as { period: string; starts: string; chats_usd: number; web_usd: number; agents_usd: number; research_usd: number }[] | null)
+    ?.map((p) => ({ period: p.period, starts: p.starts, chats: Number(p.chats_usd), web: Number(p.web_usd), agents: Number(p.agents_usd), research: Number(p.research_usd) }));
 
   return {
     schedule: (schedule.data ?? []) as ScheduledAgent[],
@@ -504,16 +505,27 @@ export async function loadChat(id: string | null, filter: ChatFilter): Promise<C
   };
 }
 
+const RESEARCH = "id, action_id, conversation_id, title, brief, model, limit_usd, state, cut_short, stop_asked, searches, pages, lately, cost_usd, message_id, error, created_at, ended_at";
+
+/** A finished piece of research and its report. */
+export const loadResearch = cache(async (id: string): Promise<{ job: ResearchRow; report: string } | null> => {
+  const supabase = await createClient();
+  const { data } = await supabase.from("research_jobs").select(`${RESEARCH}, messages(content)`).eq("id", id).maybeSingle();
+  const row = data as unknown as (ResearchRow & { messages: { content: string } | null }) | null;
+  return row?.messages ? { job: row, report: row.messages.content } : null;
+});
+
 /** One conversation, or none for a new one, with what writing in it needs. */
 export async function loadOpenChat(id: string | null): Promise<OpenChat> {
   const supabase = await createClient();
-  const [open, messages, specs, cards, agents, files, models, providers, spend, settings, web] = await Promise.all([
+  const [open, messages, specs, cards, research, agents, files, models, providers, spend, settings, web] = await Promise.all([
     id ? supabase.from("conversations").select("*").eq("id", id).maybeSingle() : { data: null },
     id ? loadMessages(supabase, id) : [],
     id
       ? supabase.from("chat_specs").select("message_id, decision").eq("conversation_id", id).order("created_at", { ascending: false })
       : { data: [] },
     id ? supabase.from("chat_cards").select("*").eq("conversation_id", id).order("created_at") : { data: [] },
+    id ? supabase.from("research_jobs").select(RESEARCH).eq("conversation_id", id) : { data: [] },
     id
       ? supabase.from("task_agents").select("*").eq("conversation_id", id).order("changed_at", { ascending: false })
       : { data: [] },
@@ -535,6 +547,7 @@ export async function loadOpenChat(id: string | null): Promise<OpenChat> {
     messages,
     specs: (specs.data ?? []) as ChatSpecRow[],
     cards: (cards.data ?? []) as ChatCardRow[],
+    research: (research.data ?? []) as ResearchRow[],
     agents: (agents.data ?? []) as TaskAgentRow[],
     files: (files.data ?? []) as MessageFileRow[],
     models: modelRows,

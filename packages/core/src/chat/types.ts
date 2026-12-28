@@ -100,10 +100,10 @@ export interface ChatCardRow extends AgentState {
   message_id: string;
   /** What it would decide, or start an agent on. */
   approval_id: string | null;
-  kind: "task" | "approval" | "automation" | "start";
+  kind: "task" | "approval" | "automation" | "start" | "research";
   state: "suggested" | "confirmed" | "dismissed";
   title: string;
-  /** The task's spec, or the approval's detail. */
+  /** The task's spec, the approval's detail, or the brief for research. */
   detail: string | null;
   project: string | null;
   settled_at: Timestamp | null;
@@ -118,6 +118,37 @@ export interface ChatCardRow extends AgentState {
   run_status: RunStatus | null;
   /** For a task: the names of the files that go with it. */
   files: string[];
+}
+
+/** Something the researcher looked for or opened. */
+export interface ResearchStep {
+  kind: "search" | "page";
+  text: string;
+}
+
+/** Research started from a card. See `public.research_jobs`. */
+export interface ResearchRow {
+  id: string;
+  action_id: string;
+  conversation_id: string;
+  title: string;
+  brief: string;
+  model: string;
+  limit_usd: number;
+  state: "starting" | "running" | "writing" | "done" | "failed";
+  /** Why it was told to write up early. */
+  cut_short: "stopped" | "limit" | "time" | null;
+  stop_asked: boolean;
+  searches: number;
+  pages: number;
+  /** Newest first. */
+  lately: ResearchStep[];
+  cost_usd: number;
+  /** The report in the chat. */
+  message_id: string | null;
+  error: string | null;
+  created_at: Timestamp;
+  ended_at: Timestamp | null;
 }
 
 /** Where an agent works, and once started, how it is doing. */

@@ -49,7 +49,7 @@ export function Shell({
     <div className={`flex flex-col md:flex-row ${fill ? "h-dvh" : "min-h-screen"}`}>
       <nav
         aria-label="Main"
-        className={`flex max-h-dvh flex-none flex-col overflow-y-auto border-b border-line bg-panel px-3.5 py-3 md:sticky md:top-0 md:h-dvh md:border-r md:border-b-0 md:py-5 ${away ? "md:w-[48px] md:px-0" : "md:w-[230px]"}`}
+        className={`print:hidden flex max-h-dvh flex-none flex-col overflow-y-auto border-b border-line bg-panel px-3.5 py-3 md:sticky md:top-0 md:h-dvh md:border-r md:border-b-0 md:py-5 ${away ? "md:w-[48px] md:px-0" : "md:w-[230px]"}`}
       >
         <div className={`flex items-center gap-2.5 px-2 md:pt-1 md:pb-4.5 ${away ? "md:justify-center md:px-0" : "md:pr-0"}`}>
           <span className={`text-[15px] font-bold tracking-[0.06em] ${away ? "md:hidden" : ""}`}>KOLISEUM</span>
@@ -115,7 +115,7 @@ export function Shell({
       <div className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${fill ? "" : "pb-24 md:[&>div>:first-child]:pr-[102px] min-[1280px]:[&>div[class*=max-w]>:first-child]:pr-0"}`}>
         {children}
         <ShowTarget />
-        <span className={`absolute hidden gap-2.5 md:flex ${fill ? "top-3 right-5" : "top-7 right-8"}`}><Bell /><UserMenu /></span>
+        <span className={`absolute hidden gap-2.5 print:hidden md:flex print:md:hidden ${fill ? "top-3 right-5" : "top-7 right-8"}`}><Bell /><UserMenu /></span>
       </div>
     </div>
   );

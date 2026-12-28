@@ -133,6 +133,27 @@ button {
   .side-box { transition: none; }
 }
 
+/* On paper, dark on white. */
+@page { margin: 18mm; }
+@media print {
+  :root {
+    --color-ground: #fff;
+    --color-panel: #fff;
+    --color-card: #fff;
+    --color-card-raised: #f1f2f5;
+    --color-line: #d5d8df;
+    --color-line-strong: #b9bec9;
+    --color-ink: #14161b;
+    --color-muted: #4a5160;
+    --color-faint: #5b6270;
+    --color-accent: #1d4ed8;
+    --color-warn: #8a5a00;
+  }
+  html, body { background: #fff; color-scheme: light; }
+  tr, h1, h2, h3 { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+}
+
 /* An on/off switch drawn over a checkbox. */
 .switch {
   appearance: none;
