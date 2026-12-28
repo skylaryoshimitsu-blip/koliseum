@@ -48,6 +48,15 @@ export interface Lookup {
   at: Timestamp;
 }
 
+/** A page a web answer came from. */
+export interface WebSource {
+  url: string;
+  title: string;
+}
+
+/** Whether a chat may use the web. Never in a client's chats. */
+export type WebSwitch = "on" | "off" | "never";
+
 export type MessageStatus = "streaming" | "complete" | "cut_off" | "stopped" | "refused" | "failed";
 
 export interface ConversationRow {

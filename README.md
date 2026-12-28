@@ -250,6 +250,14 @@ project. Files attached to old chats are not read. `chat_read_past_chats` is the
 lookup that runs as security definer, so it can use the search index; it checks for
 the owner first. A reply may look back 4 times, in short pieces, to keep the cost down.
 
+A chat can use the web once the globe next to its message box is on (`conversations.web`,
+off in every new chat, never on in a client's chat). `ask_web` hands one question to a
+second model (`chat/web.ts`, the model named in `chat_lookup_start`) that sees nothing else
+and can only search and read pages. Before a question leaves, keys, client names and
+addresses the owner did not type are taken out, and what was sent is listed under the reply.
+Once a page has answered, every other tool is closed for that reply, so text on a page cannot
+reach old chats or raise a card. A reply gets 3 questions; their cost is part of the reply's.
+
 Models set to `act` can also suggest: make a task, decide an approval, run an
 automation. A suggestion only writes a row in `chat_actions`; the card under the
 reply reads the real approval or automation from `chat_cards`. The page's Confirm

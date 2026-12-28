@@ -12,7 +12,7 @@ import {
   type ResourceRow,
   type EventRow, type RunRow, type SyncStateRow,
   type RunView, type ScheduledAgent,
-  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type AlertRow, type NoticeKind, type NoticeRow, type ReportRow, type TaskAgentRow,
+  type ChatCardRow, type ChatFilter, type ChatListRow, type ChatModelRow, type ChatSpecRow, type ConversationRow, type MessageFileRow, type MessageRow, type ModelProviderRow, type AlertRow, type NoticeKind, type NoticeRow, type ReportRow, type TaskAgentRow, type WebSwitch,
 } from "@koliseum/core";
 import { createClient } from "./supabase/server.ts";
 import {
@@ -496,7 +496,7 @@ export async function loadChat(id: string | null, filter: ChatFilter): Promise<C
 /** One conversation, or none for a new one, with what writing in it needs. */
 export async function loadOpenChat(id: string | null): Promise<OpenChat> {
   const supabase = await createClient();
-  const [open, messages, specs, cards, agents, files, models, providers, spend, settings] = await Promise.all([
+  const [open, messages, specs, cards, agents, files, models, providers, spend, settings, web] = await Promise.all([
     id ? supabase.from("conversations").select("*").eq("id", id).maybeSingle() : { data: null },
     id ? loadMessages(supabase, id) : [],
     id
@@ -511,6 +511,7 @@ export async function loadOpenChat(id: string | null): Promise<OpenChat> {
     supabase.from("model_providers").select("*").order("created_at").order("id"),
     supabase.from("chat_spend").select("month_usd").maybeSingle(),
     supabase.from("settings").select("key,value").in("key", ["chat_monthly_cap_usd", "chat_default_model"]),
+    id ? supabase.rpc("chat_web", { conversation: id }) : { data: null },
   ]);
   const values = Object.fromEntries(
     ((settings.data ?? []) as { key: string; value: unknown }[]).map((s) => [s.key, s.value]),
@@ -529,6 +530,7 @@ export async function loadOpenChat(id: string | null): Promise<OpenChat> {
     providers: (providers.data ?? []) as ModelProviderRow[],
     selectedModel: usable(conversation?.model_id) ?? usable(values["chat_default_model"]) ??
       modelRows.find((m) => m.enabled)?.id ?? "",
+    web: (web.data as WebSwitch | null) ?? "off",
     spentUsd: Number((spend.data as { month_usd: number } | null)?.month_usd ?? 0),
     capUsd: Number(values["chat_monthly_cap_usd"] ?? 0),
   };

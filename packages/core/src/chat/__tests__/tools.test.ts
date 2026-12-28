@@ -5,7 +5,7 @@ const ID = "00000000-0000-0000-0000-0000000000e1";
 const KEY = `abc123${"d4".repeat(20)}`;
 
 function context(rpc: LookupContext["rpc"], level: LookupContext["level"] = "read"): LookupContext {
-  return { rpc, message: "m1", level, memory: { left: MEMORY_LOOKUPS }, secret: (name) => name === "VERCEL_TOKEN_OWN" ? "vercel-token" : undefined, signal: new AbortController().signal };
+  return { rpc, message: "m1", level, memory: { left: MEMORY_LOOKUPS }, web: null, secret: (name) => name === "VERCEL_TOKEN_OWN" ? "vercel-token" : undefined, signal: new AbortController().signal };
 }
 const call = (name: string, args: Record<string, unknown> = {}) => ({ id: "1", name, arguments: args });
 
