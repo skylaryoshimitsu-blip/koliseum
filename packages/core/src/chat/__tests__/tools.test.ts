@@ -43,6 +43,13 @@ describe("lookUp", () => {
     expect(read).toHaveBeenCalledWith("chat_read_activity", { project: null, kind: null, failed_only: false, days: 90 }, expect.anything());
   });
 
+  it("reads the agents, whatever level the model has", async () => {
+    const read = vi.fn(async () => ({ run_in_claude: [], started_from_koliseum: [] }));
+    expect((await lookUp(call("agents"), context(read))).ok).toBe(true);
+    expect(read).toHaveBeenCalledWith("chat_read_agents", {}, expect.anything());
+    expect(lookupLabel(call("agents"))).toBe("Agents");
+  });
+
   it("hides anything like a key, and keeps links and ids", async () => {
     const { output } = await lookUp(call("agent_sessions"), context(async () => [{
       id: ID, summary: `API_KEY=supersecretvalue ${KEY} https://user:hunter2hunter@db.example.com/x https://discord.com/api/webhooks/1/${KEY}`,

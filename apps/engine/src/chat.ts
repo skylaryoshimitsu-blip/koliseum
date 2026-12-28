@@ -296,7 +296,7 @@ function systemPrompt(now: Date, context: string | null, level: ToolLevel, start
     `Today is ${today} in Manila. Answer plainly and get to the point. Use Markdown where it helps. ` +
     (level !== "none"
       ? "Your tools read what the dashboard knows about the projects: use them rather than guess when a question is about " +
-        "projects, deploys, pull requests, agent sessions, approvals, tasks or automations, and link to what you found. " +
+        "projects, deploys, pull requests, agents, agent sessions, approvals, tasks or automations, and link to what you found. " +
         (level === "act"
           ? "Most of them only read. When you are asked to make a task, decide an approval, run an automation or start an agent, use the suggest_ tool for it: " +
             "it puts a card under your reply, and nothing happens until the person taps a button on it. So say what the card would do, never that it is done, " +

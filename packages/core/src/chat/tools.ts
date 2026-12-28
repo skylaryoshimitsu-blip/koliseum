@@ -167,6 +167,14 @@ const TOOLS: Tool[] = [
     run: (_, { rpc, signal }) => rpc("chat_read_automations", {}, signal),
   },
   {
+    name: "agents",
+    description: "The owner's agents: what each one's job is and when it runs next. Some run in Claude by themselves, with their latest report; the others are started from Koliseum on a project, and tasks shows how their work went. " +
+      "This is every agent the owner has set up here, so look before you compare one with something else or say what it does.",
+    parameters: schema({}),
+    label: () => "Agents",
+    run: (_, { rpc, signal }) => rpc("chat_read_agents", {}, signal),
+  },
+  {
     name: "past_chats",
     remembers: true,
     description: "Looks through the owner's other saved chats, old ones imported from Claude and ChatGPT too, and gives the ones that fit best with the lines that matched, then the names of others that may fit (also). Use it when the answer may lie in something said before. If nothing fits, try once more with other words.",
