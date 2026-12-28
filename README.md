@@ -270,8 +270,9 @@ researcher on Anthropic's servers ([Managed Agents](https://platform.claude.com/
 in beta) whose only tools are web search and reading a page (`chat/research.ts`). Nobody waits
 for it: pg_cron calls the function each minute, which takes one look and saves how it stands in
 `research_jobs`. Anthropic enforces the limit: the session starts with 80% of it, and the rest
-is released for writing up when the money or the time is up, or when it is stopped. The last
-step can go slightly over. The report becomes a message in the chat, an alert is raised, and
+is released for writing up when the money or the time is up, or when it is stopped. Anthropic
+only checks between steps, and one step can open many pages, so it is a target, not a hard stop:
+the first $1 run cost $1.45. The report becomes a message in the chat, an alert is raised, and
 Anthropic's copy is deleted. The researcher itself is made on first use, and again when its
 instructions change; its ids are the `research_setup` setting. Needs the `ANTHROPIC_API_KEY`
 that chat uses. What it cost counts in the month's chat limit, as Research in the AI spend box.

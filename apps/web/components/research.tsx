@@ -98,7 +98,7 @@ function Offer({ card, choices: { models, providers, spentUsd, capUsd } }: { car
           </select>
         </label>
         <label className={row}>
-          <span className="text-muted">Spend up to</span>
+          <span className="text-muted">Spend about</span>
           <select value={limit} onChange={(e) => setLimit(Number(e.target.value))} className={pick}>
             {LIMITS.map((l) => <option key={l} value={l} disabled={l > left}>{usd(l)}</option>)}
           </select>

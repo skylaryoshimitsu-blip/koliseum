@@ -9,8 +9,9 @@
  * It works there for minutes, longer than a function may run, so nobody waits:
  * each call takes one look, does the next thing, and saves how it stands.
  *
- * The limit holds at Anthropic. The session starts with most of it; what is kept
- * back is for writing up, so the money never runs out before there is a report.
+ * The limit is kept at Anthropic, which only checks it between steps, so a run can
+ * end somewhat past it. The session starts with most of it; what is kept back is for
+ * writing up, so the money never runs out before there is a report.
  */
 
 import Anthropic from "@anthropic-ai/sdk";
