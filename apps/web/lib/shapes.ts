@@ -68,10 +68,22 @@ export interface HomeData {
 }
 
 export interface AiSpend {
-  /** Chat replies, by model, largest first. */
+  /** Chat replies, by model, largest first, with the web as a line of its own. */
   chat: { model: string; usd: number }[];
   /** Agent sessions. `priced` of the `sessions` have a cost. */
   agents: { usd: number; sessions: number; priced: number };
+  /** Those of the last five weeks with a cost, newest first. */
+  weeks: SpendPeriod[];
+  /** This month, or null while it has no cost. */
+  month: SpendPeriod | null;
+}
+
+export interface SpendPeriod {
+  /** Its first day, as YYYY-MM-DD. */
+  starts: string;
+  chats: number;
+  web: number;
+  agents: number;
 }
 
 /** One page of a longer list. */

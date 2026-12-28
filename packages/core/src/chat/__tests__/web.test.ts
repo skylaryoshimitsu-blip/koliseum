@@ -176,7 +176,7 @@ describe("a reply that used the web", () => {
     const result = await done;
     expect(web.ask).toHaveBeenCalledWith("price at [link removed]", expect.anything());
     expect(result.lookups[0]).toMatchObject({ label: "Web: “price at [link removed]”", args: { question: "price at [link removed]" }, ok: true });
-    expect(result).toMatchObject({ cost_usd: 0.02, content: "₱120, from [A](https://a.test/x)." });
+    expect(result).toMatchObject({ cost_usd: 0.02, web_usd: 0.02, content: "₱120, from [A](https://a.test/x)." });
   });
 
   it("links the pages when the model left them out", async () => {

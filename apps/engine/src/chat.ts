@@ -273,7 +273,7 @@ async function settle(turn: ChatTurn, update: Update, result: ReplyResult): Prom
 function notStarted(error: string): ReplyResult {
   return {
     content: "", status: "failed", error, input_tokens: null, cached_input_tokens: null,
-    cache_write_tokens: null, output_tokens: null, cost_usd: 0, cost_estimated: false, lookups: [],
+    cache_write_tokens: null, output_tokens: null, cost_usd: 0, web_usd: 0, cost_estimated: false, lookups: [],
   };
 }
 

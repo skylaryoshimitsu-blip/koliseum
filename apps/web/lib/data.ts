@@ -33,7 +33,7 @@ const readProject = (row: unknown): Project => ({
 export async function loadHome(): Promise<HomeData> {
   const supabase = await createClient();
 
-  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs, warnings, agents, schedule, tasks, chatSpend, agentSpend, specAgents] =
+  const [projects, resources, events, connections, syncStates, settings, runs, approvals, automations, briefs, warnings, agents, schedule, tasks, chatSpend, agentSpend, periodSpend, specAgents] =
     await Promise.all([
       supabase.from("projects").select("*"),
       supabase.from("resources").select("*").eq("archived", false),
@@ -77,6 +77,7 @@ export async function loadHome(): Promise<HomeData> {
         .or(`status.eq.in_progress,and(status.eq.done,updated_at.gte.${manilaDayStart(new Date()).toISOString()})`),
       supabase.from("chat_spend_by_model").select("*").order("month_usd", { ascending: false }),
       supabase.from("agent_spend").select("*").maybeSingle(),
+      supabase.from("spend_by_period").select("*").order("starts", { ascending: false }),
       supabase.from("spec_agents").select("approval_id, agent_repo"),
     ]);
 
@@ -88,6 +89,8 @@ export async function loadHome(): Promise<HomeData> {
   const brief = ((briefs.data ?? []) as { output: string | null; started_at: string }[])[0];
 
   const month = agentSpend.data as { month_usd: number; sessions: number; priced: number } | null;
+  const periods = (periodSpend.data as { period: string; starts: string; chats_usd: number; web_usd: number; agents_usd: number }[] | null)
+    ?.map((p) => ({ period: p.period, starts: p.starts, chats: Number(p.chats_usd), web: Number(p.web_usd), agents: Number(p.agents_usd) }));
 
   return {
     schedule: (schedule.data ?? []) as ScheduledAgent[],
@@ -97,10 +100,12 @@ export async function loadHome(): Promise<HomeData> {
     }[]).map(({ projects: of, approvals: spec, ...t }) => ({
       ...t, project: of?.name ?? null, approval_id: spec?.id ?? null,
     })),
-    spend: month && chatSpend.data ? {
+    spend: month && chatSpend.data && periods ? {
       chat: (chatSpend.data as { model: string; month_usd: number }[])
         .map((r) => ({ model: r.model, usd: Number(r.month_usd) })),
       agents: { usd: Number(month.month_usd), sessions: month.sessions, priced: month.priced },
+      weeks: periods.filter((p) => p.period === "week"),
+      month: periods.find((p) => p.period === "month") ?? null,
     } : null,
     agents: (agents.data ?? []) as TaskAgentRow[],
     brief: brief?.output ? { output: brief.output, at: brief.started_at } : null,

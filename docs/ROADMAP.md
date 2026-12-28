@@ -34,12 +34,12 @@ reports, the morning brief and the nightly database check.
 
 ## Phase 4: Native chat
 
-**Status: live, not finished.** Left to do: importing the ChatGPT export once
-Golden has it.
+**Status: live.** The old Claude and ChatGPT chats are imported.
 
 Chat with a model picker, projects, tags, search, project context, sending a reply
-to the agent as a spec, a one-time import of old Claude and ChatGPT chats, and memory:
-a chat can search and read the other saved chats.
+to the agent as a spec, a one-time import of old Claude and ChatGPT chats, memory (a chat can
+search and read the other saved chats), and the web: a switch in each chat, off until it
+is turned on, and never on in a client's chats.
 
 - Exit test: new AI conversations start in Koliseum by default.
 
@@ -103,8 +103,8 @@ with one repair: Vercel refused the first try at making the database. The cause 
 
 **Status: live.** The Settings page, the redesign, reports and the log inside Koliseum,
 and alerts in Koliseum and on the phone, with a switch for each kind there and in Discord.
-Left to do: the ChatGPT import (Phase 4), the end of the automations' trial (Phase 3), and
-checking a pop-up on Golden's phone.
+Left to do: the end of the automations' trial (Phase 3), and checking a pop-up on Golden's
+phone.
 
 ## Hand-offs: from a zip to live in two taps
 
