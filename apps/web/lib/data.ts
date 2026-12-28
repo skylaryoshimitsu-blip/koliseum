@@ -67,7 +67,7 @@ export async function loadHome(): Promise<HomeData> {
         .order("started_at", { ascending: false })
         .limit(1),
       supabase.from("database_warnings").select("*")
-        .gte("new_at", new Date(Date.now() - NEW_WARNING_DAYS * 86_400_000).toISOString()),
+        .or(`new_at.gte.${new Date(Date.now() - NEW_WARNING_DAYS * 86_400_000).toISOString()},safe_at.not.is.null`),
       // Approved specs an agent can be started on, or is working on. Old ones drop off.
       supabase.from("task_agents").select("*")
         .in("task_status", ["open", "in_progress", "blocked"])

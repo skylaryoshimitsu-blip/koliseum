@@ -166,6 +166,8 @@ export interface TriggerEvent extends Event {
 
 /** A row of `public.database_warnings`: something an advisor warns about now. */
 export interface DatabaseWarning {
+  /** The row's id, once it is stored. */
+  id?: string;
   resourceId: string;
   /** Supabase's own id for the finding: one table, function or setting. */
   key: string;
@@ -176,6 +178,8 @@ export interface DatabaseWarning {
   newAt: Timestamp | null;
   /** The last check that saw it; null until one has. */
   checkedAt: Timestamp | null;
+  /** When the owner marked it safe. The check never writes this. */
+  safeAt?: Timestamp | null;
 }
 
 /** A piece of work to record in `public.tasks`. */

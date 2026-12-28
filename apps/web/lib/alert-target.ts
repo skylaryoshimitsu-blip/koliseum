@@ -52,7 +52,7 @@ export async function alertTarget(supabase: Awaited<ReturnType<typeof createClie
   const project = /^\/projects\/([0-9a-f-]{36})$/.exec(href)?.[1];
   if (key === null && project) {
     const { data } = await supabase.from("database_warnings").select("key, resources!inner(project_id)")
-      .eq("severity", "critical").not("new_at", "is", null).eq("resources.project_id", project).limit(1);
+      .eq("severity", "critical").not("new_at", "is", null).is("safe_at", null).eq("resources.project_id", project).limit(1);
     if (data?.length) return "/#at-warnings";
   }
   return href;

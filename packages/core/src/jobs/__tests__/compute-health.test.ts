@@ -95,6 +95,14 @@ describe("computeHealth — the rules in item 8", () => {
       .toBe("2 database warnings, including RLS disabled in public");
   });
 
+  it("leaves out database warnings marked safe", () => {
+    const ok = [connection({ status: "ok" })];
+    const safe = { ...databaseWarning, safeAt: "2026-12-22T00:00:00Z" };
+    expect(decide([resource()], [], ok, [safe])).toEqual({ health: "healthy", reason: null });
+    expect(decide([resource()], [], ok, [safe, { ...databaseWarning, key: "k2", title: "Other" }]).reason)
+      .toBe("Database warning: Other");
+  });
+
   it("ignores advisor events, which are never taken back", () => {
     const old = event({ source: "supabase", type: "advisor.security", severity: "critical" });
     expect(decide([resource()], [old], [connection({ status: "ok" })]).health).toBe("healthy");

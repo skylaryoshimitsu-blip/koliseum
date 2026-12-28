@@ -205,6 +205,7 @@ export const toAutomation = (r: AutomationRow): Automation => ({
 });
 
 export interface DatabaseWarningRow {
+  id: string;
   resource_id: string;
   key: string;
   category: DatabaseWarning["category"];
@@ -212,11 +213,12 @@ export interface DatabaseWarningRow {
   title: string;
   new_at: string | null;
   checked_at: string | null;
+  safe_at: string | null;
 }
 
 export const toDatabaseWarning = (r: DatabaseWarningRow): DatabaseWarning => ({
-  resourceId: r.resource_id, key: r.key, category: r.category, severity: r.severity,
-  title: r.title, newAt: r.new_at, checkedAt: r.checked_at,
+  id: r.id, resourceId: r.resource_id, key: r.key, category: r.category, severity: r.severity,
+  title: r.title, newAt: r.new_at, checkedAt: r.checked_at, safeAt: r.safe_at,
 });
 
 /**

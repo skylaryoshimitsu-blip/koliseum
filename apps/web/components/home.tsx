@@ -12,14 +12,14 @@ import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  ACTIVE_DAYS, activeProjects, connectionFlags, eventsShown, freshness, newWarnings, projectCards, recentRuns, search,
+  ACTIVE_DAYS, activeProjects, connectionFlags, eventsShown, freshness, newWarnings, projectCards, recentRuns, safeWarnings, search,
   unassignedByProvider, STALE_AFTER_MINUTES,
   type ClaudeAgentRow, type TaskAgentRow, type WarningGroup,
 } from "@koliseum/core";
 import { createClient } from "@/lib/supabase/client.ts";
 import { RUNS_WINDOW, type ApprovalView, type HomeData } from "@/lib/shapes.ts";
 import { progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
-import { approveAgentJob, decideApproval } from "@/app/actions.ts";
+import { approveAgentJob, decideApproval, setWarningsSafe } from "@/app/actions.ts";
 import { CLAUDE_STATE } from "./claude-agents.tsx";
 import { EventList, Panel, PROVIDER_LABEL, sinceWords } from "./bits.tsx";
 import { ActivityCard, RunsCard } from "./feeds.tsx";
@@ -72,6 +72,7 @@ export function Home({ data, now, signedInAt }: {
   const groups = useMemo(() => unassignedByProvider(data.resources), [data.resources]);
   const broken = useMemo(() => connectionFlags(data.connections, at).filter((f) => !f.healthy && f.connection.status !== "pending"), [data.connections, at]);
   const alerts = useMemo(() => newWarnings(data.warnings, data.resources), [data.warnings, data.resources]);
+  const safe = useMemo(() => safeWarnings(data.warnings, data.resources), [data.warnings, data.resources]);
   const fresh = useMemo(() => freshness(data.syncStates, at), [data.syncStates, at]);
   const runs = useMemo(
     () => recentRuns(data.runs, data.resources, data.projects, RUNS_WINDOW).filter((r) => !r.project?.hidden),
@@ -108,7 +109,7 @@ export function Home({ data, now, signedInAt }: {
         <SearchResults hits={hits} at={at} onClear={() => setQuery("")} />
       ) : (
         <>
-          <div id="waiting" className="scroll-mt-4"><WaitingOnYou approvals={data.approvals} agents={data.agents} claude={data.claudeAgents} alerts={alerts} at={at} /></div>
+          <div id="waiting" className="scroll-mt-4"><WaitingOnYou approvals={data.approvals} agents={data.agents} claude={data.claudeAgents} alerts={alerts} safe={safe} at={at} /></div>
           {broken.length > 0 ? (
             <Panel title="Connections" tone="warn">
               <p className="m-0 text-[13px]">
@@ -211,8 +212,8 @@ const GATE_LABEL: Record<ApprovalView["approval"]["gateType"], string> = {
   prod_sql: "Prod SQL",
 };
 
-function WaitingOnYou({ approvals, agents, claude, alerts, at }: {
-  approvals: ApprovalView[]; agents: TaskAgentRow[]; claude: ClaudeAgentRow[]; alerts: WarningGroup[]; at: Date;
+function WaitingOnYou({ approvals, agents, claude, alerts, safe, at }: {
+  approvals: ApprovalView[]; agents: TaskAgentRow[]; claude: ClaudeAgentRow[]; alerts: WarningGroup[]; safe: WarningGroup[]; at: Date;
 }) {
   return (
     <Panel
@@ -253,7 +254,7 @@ function WaitingOnYou({ approvals, agents, claude, alerts, at }: {
           ))}
         </ul>
       )}
-      {alerts.length > 0 ? <NewWarnings alerts={alerts} at={at} /> : null}
+      {alerts.length + safe.length > 0 ? <Warnings alerts={alerts} safe={safe} at={at} /> : null}
     </Panel>
   );
 }
@@ -311,22 +312,53 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
   );
 }
 
-function NewWarnings({ alerts, at }: { alerts: WarningGroup[]; at: Date }) {
+function Warnings({ alerts, safe, at }: { alerts: WarningGroup[]; safe: WarningGroup[]; at: Date }) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const mark = (group: WarningGroup, safely: boolean) => {
+    setError(null);
+    start(async () => {
+      const result = await setWarningsSafe(group.ids, safely).catch(() => ({ ok: false, error: undefined }));
+      if (!result.ok) setError(result.error ?? "That did not go through. Try again.");
+    });
+  };
+  const marked = safe.reduce((total, group) => total + group.count, 0);
+  const row = (a: WarningGroup, safely: boolean) => (
+    <li key={a.url + a.title} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className={a.critical ? "text-bad" : "text-warn"}>{a.critical ? "Critical" : "Warning"}</span>
+      <span className="min-w-0 break-words">
+        {a.database}: <a href={a.url} target="_blank" rel="noreferrer">{a.title}</a>
+        {a.count > 1 ? ` (${a.count})` : ""}
+      </span>
+      <span className="ml-auto text-[12px] text-faint">{sinceWords(a.newAt, at)}</span>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => mark(a, safely)}
+        aria-label={`${safely ? "Mark as safe" : "Take back"}: ${a.database}, ${a.title}`}
+        className="rounded-[7px] border border-line px-2.5 py-1 text-[12px] disabled:opacity-50"
+      >
+        {safely ? "Mark as safe" : "Take back"}
+      </button>
+    </li>
+  );
   return (
     <div id="at-warnings" className="mt-4 border-t border-line pt-3">
-      <h3 className="m-0 mb-2 text-[13px] font-semibold text-warn">New database warnings</h3>
-      <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px]">
-        {alerts.map((a) => (
-          <li key={a.url + a.title} className="flex flex-wrap items-baseline gap-x-2">
-            <span className={a.critical ? "text-bad" : "text-warn"}>{a.critical ? "Critical" : "Warning"}</span>
-            <span className="min-w-0 break-words">
-              {a.database}: <a href={a.url} target="_blank" rel="noreferrer">{a.title}</a>
-              {a.count > 1 ? ` (${a.count})` : ""}
-            </span>
-            <span className="ml-auto text-[12px] text-faint">{sinceWords(a.newAt, at)}</span>
-          </li>
-        ))}
-      </ul>
+      {alerts.length > 0 ? (
+        <>
+          <h3 className="m-0 mb-2 text-[13px] font-semibold text-warn">New database warnings</h3>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[13px]">{alerts.map((a) => row(a, true))}</ul>
+        </>
+      ) : null}
+      {marked > 0 ? (
+        <details className={alerts.length > 0 ? "mt-3" : ""}>
+          <summary className="cursor-pointer text-[12px] text-faint">
+            {marked} database warning{marked === 1 ? "" : "s"} marked safe
+          </summary>
+          <ul className="mt-2 mb-0 flex list-none flex-col gap-2 p-0 text-[13px]">{safe.map((a) => row(a, false))}</ul>
+        </details>
+      ) : null}
+      {error ? <p className="mt-2 mb-0 text-[12px] text-bad">{error}</p> : null}
     </div>
   );
 }
