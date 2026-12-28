@@ -96,8 +96,8 @@ describe("while it goes", () => {
   });
 
   it.each([
-    ["at the limit", { status: "idle", cents: "243", events: [...LOOKED, idle("budget_reached")] }, {}, "limit", "300"],
-    ["past all of it", { status: "idle", cents: "310", events: [...LOOKED, idle("budget_reached")] }, {}, "limit", "340"],
+    ["at the limit", { status: "idle", cents: "243", events: [...LOOKED, idle("budget_reached")] }, {}, "limit", "343"],
+    ["past all of it", { status: "idle", cents: "310", events: [...LOOKED, idle("budget_reached")] }, {}, "limit", "410"],
     ["when stopped", { events: LOOKED }, { stop_asked: true }, "stopped", "300"],
     ["after too long", { events: LOOKED }, { minutes: 41 }, "time", "300"],
     ["when it ends with nothing", { status: "idle", events: [...LOOKED, idle("retries_exhausted")] }, {}, "time", "300"],
@@ -124,12 +124,41 @@ describe("the end", () => {
     const early = world({ status: "idle", events: asked });
     await early.work({ state: "writing", writing_minutes: 1 });
     expect(early.ended).toEqual([]);
-    await early.work({ state: "writing", writing_minutes: 4 });
-    expect(early.ended).toEqual([[null, "It was stopped before it had anything to write up."]]);
     const done = world({ status: "idle", events: [...asked, says(REPORT), idle("end_turn")] });
     await done.work({ state: "writing", writing_minutes: 1 });
     expect(done.ended[0]![0]).toBe(REPORT);
     expect(done.saved.at(-1)).toMatchObject({ state: "writing" });
+  });
+
+  it("gives a report more money rather than lose what was read", async () => {
+    const asked = [...LOOKED, idle("budget_reached"), { type: "user.message", content: [] }];
+    const out = [...asked, says("# Ovens\n## Short answer\nBuy"), idle("budget_reached")];
+    const broke = world({ status: "idle", cents: "345", events: out });
+    await broke.work({ state: "writing", writing_minutes: 2 });
+    expect(broke.sent.at(-1)).toEqual({ call: "POST sessions/s1", body: { budget: { type: "limit", max_list_cost: { amount: "445", currency: "USD" } } } });
+    expect(broke.saved.at(-1)).toMatchObject({ state: "writing", cost_usd: 3.45 });
+    expect(broke.ended).toEqual([]);
+    // Not without end: then what there is counts.
+    const spent = world({ status: "idle", cents: "450", events: out });
+    await spent.work({ state: "writing", writing_minutes: 2 });
+    expect(spent.calls()).not.toContain("POST sessions/s1");
+    expect(spent.ended[0]![0]).toMatch(/^# Ovens/);
+  });
+
+  it.each(["running", "writing"] as const)("takes a report that was finished just as the money ran out, while %s", async (state) => {
+    const w = world({ status: "idle", cents: "345", events: [...LOOKED, says(REPORT), idle("budget_reached")] });
+    await w.work({ state, writing_minutes: state === "writing" ? 1 : null });
+    expect(w.ended).toEqual([[REPORT, undefined]]);
+    expect(w.calls()).not.toContain("POST sessions/s1");
+  });
+
+  it("asks again when it paused without a report, for ten minutes", async () => {
+    const w = world({ status: "idle", cents: "290", events: [...LOOKED, { type: "user.message", content: [] }, idle("end_turn")] });
+    await w.work({ state: "writing", writing_minutes: 4 });
+    expect(w.calls().slice(-2)).toEqual(["POST sessions/s1", "POST sessions/s1/events"]);
+    expect(w.ended).toEqual([]);
+    await w.work({ state: "writing", writing_minutes: 11 });
+    expect(w.ended).toEqual([[null, "It was stopped before it had anything to write up."]]);
   });
 
   it("says so when Claude declines or the session is gone", async () => {
