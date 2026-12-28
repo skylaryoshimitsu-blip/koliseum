@@ -135,7 +135,12 @@ export class FakeStore implements Store {
     return this.warnings.filter((w) => own.includes(w.resourceId));
   }
   async replaceDatabaseWarnings(resourceId: string, warnings: DatabaseWarning[]) {
-    this.warnings = [...this.warnings.filter((w) => w.resourceId !== resourceId), ...warnings];
+    // As the real upsert: a row that stays keeps its id and the owner's mark.
+    const kept = warnings.map((w) => {
+      const old = this.warnings.find((o) => o.resourceId === resourceId && o.key === w.key);
+      return { ...w, id: old?.id ?? `${resourceId}:${w.key}`, safeAt: old?.safeAt ?? null };
+    });
+    this.warnings = [...this.warnings.filter((w) => w.resourceId !== resourceId), ...kept];
   }
   tasks: NewTask[] = [];
   async saveTask(task: NewTask) {

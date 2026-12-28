@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Notification } from "../../adapters/notifications.ts";
 import type { DatabaseWarning } from "../../types.ts";
-import { newWarnings } from "../../view/warnings.ts";
+import { newWarnings, safeWarnings } from "../../view/warnings.ts";
 import { runAutomations } from "../automations/run-automations.ts";
 import { connection, FakeStore, resource } from "./fake-store.ts";
 
@@ -72,7 +72,7 @@ describe("nightly database check", () => {
       "2 new: Shop: RLS Disabled in Public (2) · 1 cleared: Shop: Extension in Public · 3 open warnings in 1 database",
     );
     expect(newWarnings(store.warnings, store.resources)).toEqual([{
-      database: "Shop", title: "RLS Disabled in Public", critical: true, count: 2, newAt: NIGHT_2.toISOString(),
+      database: "Shop", title: "RLS Disabled in Public", critical: true, count: 2, ids: ["shop:security:rls_b", "shop:security:rls_c"], newAt: NIGHT_2.toISOString(),
       url: "https://supabase.com/dashboard/project/shop/advisors/security",
     }]);
   });
@@ -82,6 +82,19 @@ describe("nightly database check", () => {
     expect((await run(NIGHT_1)).summary).toBe("1 new: Shop: Extension in Public · 1 open warning in 1 database");
     expect((await run(NIGHT_2)).summary).toBe("No changes · 1 open warning in 1 database");
     expect(store.warnings[0]).toMatchObject({ newAt: NIGHT_1.toISOString(), checkedAt: NIGHT_2.toISOString() });
+  });
+
+  it("keeps a mark as safe while the warning is open, and shows a new one of the same kind", async () => {
+    const { store, lints, run } = setup({ shop: [RLS("a")] });
+    await run(NIGHT_1);
+    store.warnings[0]!.safeAt = NIGHT_1.toISOString();
+    lints["shop"] = [RLS("a"), RLS("b")];
+    await run(NIGHT_2);
+    expect(newWarnings(store.warnings, store.resources).map((g) => g.ids)).toEqual([["shop:security:rls_b"]]);
+    expect(safeWarnings(store.warnings, store.resources).map((g) => g.ids)).toEqual([["shop:security:rls_a"]]);
+    lints["shop"] = [RLS("b")];
+    await run(new Date("2026-12-25T18:03:00.000Z"));
+    expect(safeWarnings(store.warnings, store.resources)).toEqual([]);
   });
 
   it("clears the last warning of a database", async () => {

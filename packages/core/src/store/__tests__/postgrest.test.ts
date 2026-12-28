@@ -38,3 +38,21 @@ describe("listHealthEventsForProject", () => {
     );
   });
 });
+
+describe("replaceDatabaseWarnings", () => {
+  it("never writes the owner's mark, so the upsert leaves it alone", async () => {
+    const sent: string[] = [];
+    const store = new PostgrestStore({
+      url: "https://db.test", serviceKey: "k",
+      fetch: async (_input, init) => {
+        if (init?.body) sent.push(String(init.body));
+        return new Response(null, { status: 204 });
+      },
+    });
+    await store.replaceDatabaseWarnings("r1", [{
+      resourceId: "r1", key: "a", category: "security", severity: "warning",
+      title: "T", newAt: null, checkedAt: null, safeAt: null,
+    }], "2026-12-28T00:00:00Z");
+    expect(Object.keys(JSON.parse(sent[0]!)[0])).not.toContain("safe_at");
+  });
+});

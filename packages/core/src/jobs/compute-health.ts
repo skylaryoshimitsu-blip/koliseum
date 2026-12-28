@@ -136,13 +136,15 @@ export function decide(
     return { health: "failing", reason: `CI failed: ${ciFailure.title}` };
   }
 
-  const [worst] = warnings;
+  // One the owner marked safe doesn't count.
+  const open = warnings.filter((w) => !w.safeAt);
+  const [worst] = open;
   if (worst) {
     return {
       health: "warning",
-      reason: warnings.length === 1
+      reason: open.length === 1
         ? `Database warning: ${worst.title}`
-        : `${warnings.length} database warnings, including ${worst.title}`,
+        : `${open.length} database warnings, including ${worst.title}`,
     };
   }
 
