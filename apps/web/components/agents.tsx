@@ -7,7 +7,7 @@ import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { AgentsData, AgentView } from "@/lib/shapes.ts";
 import { runAgent, saveAgent, setAgentPaused, type ActionResult } from "@/app/actions.ts";
-import { isBusy, progressOf, startEffect, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
+import { isBusy, progressOf, startEffect, TaskAgent, useAgentRecheck, useSlowStart } from "./agent-work.tsx";
 import { ClaudeAgents } from "./claude-agents.tsx";
 import { AgentSetups, STANDARD } from "./agent-setups.tsx";
 import { FIELD, Panel, QUIET, sinceWords, SOLID } from "./bits.tsx";
@@ -64,13 +64,14 @@ function Agent({ agent, projects, setups, at }: { agent: AgentView; projects: Ag
   const [step, setStep] = useState<"look" | "edit" | "confirm">("look");
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const slow = useSlowStart();
   const repo = projects.find((p) => p.id === agent.project_id)?.repo;
   const working = agent.last !== null && isBusy(agent.last);
   const act = (doIt: () => Promise<ActionResult>) => {
     setError(null);
     start(async () => {
-      const result = await doIt().catch(() => ({ ok: false, error: undefined }));
-      if (!result.ok) setError(result.error ?? "That did not go through. Try again.");
+      const result = await doIt().catch((): ActionResult => ({ ok: false }));
+      if (!slow.is(result) && !result.ok) setError(result.error ?? "That did not go through. Try again.");
       setStep("look");
       router.refresh();
     });
@@ -102,7 +103,7 @@ function Agent({ agent, projects, setups, at }: { agent: AgentView; projects: Ag
         </div>
       ) : (
         <div className="mt-3 flex flex-wrap gap-2">
-          {agent.paused || working || !repo || agent.waiting_approval_id ? null
+          {agent.paused || working || slow.waiting || !repo || agent.waiting_approval_id ? null
             : <button type="button" disabled={busy} onClick={() => { setError(null); setStep("confirm"); }} className={SOLID}>Run now</button>}
           <button type="button" disabled={busy} onClick={() => { setError(null); setStep("edit"); }} className={QUIET}>Edit</button>
           <button type="button" disabled={busy} onClick={() => act(() => setAgentPaused(agent.id, !agent.paused))} className={QUIET}>
@@ -110,6 +111,7 @@ function Agent({ agent, projects, setups, at }: { agent: AgentView; projects: Ag
           </button>
         </div>
       )}
+      {slow.note && !working ? <p className="mt-2 mb-0">{slow.note}</p> : null}
       {repo ? null : <p className="mt-2 mb-0 text-[12px] text-muted">Agents can no longer work on this project. Edit it to pick another.</p>}
       {error ? <p role="alert" className="mt-2 mb-0 text-[13px] text-bad">{error}</p> : null}
     </Panel>

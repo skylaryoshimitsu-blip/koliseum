@@ -44,7 +44,7 @@ export function MiniChat() {
   const [round, setRound] = useState(0);
 
   const refresh = useCallback(() => {
-    void read().then(({ id, next }) => {
+    return read().then(({ id, next }) => {
       // Another chat was opened, or a new one started, while this was on its way.
       if (sessionStorage.getItem(KEPT) !== id) return;
       setFailed(!next);
@@ -54,7 +54,7 @@ export function MiniChat() {
       setData(next);
     });
   }, []);
-  useEffect(() => { if (!away) refresh(); }, [away, refresh]);
+  useEffect(() => { if (!away) void refresh(); }, [away, refresh]);
 
   return (
     <RefreshProvider value={refresh}>

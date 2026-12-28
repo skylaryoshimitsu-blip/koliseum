@@ -18,7 +18,7 @@ import {
 } from "@koliseum/core";
 import { createClient } from "@/lib/supabase/client.ts";
 import { RUNS_WINDOW, type ApprovalView, type HomeData } from "@/lib/shapes.ts";
-import { progressOf, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
+import { progressOf, TaskAgent, useAgentRecheck, useSlowStart } from "./agent-work.tsx";
 import { approveAgentJob, decideApproval, setWarningsSafe } from "@/app/actions.ts";
 import { CLAUDE_STATE } from "./claude-agents.tsx";
 import { EventList, Panel, PROVIDER_LABEL, sinceWords } from "./bits.tsx";
@@ -41,25 +41,25 @@ export function Home({ data, now, signedInAt }: {
   const [query, setQuery] = useState("");
   const [pending, startTransition] = useTransition();
 
+  const look = useAgentRecheck(data.agents.map(progressOf));
   // The engine writes every five minutes; pick those writes up without a reload.
   useEffect(() => {
     const supabase = createClient();
     const channel = supabase
       .channel("koliseum-home")
       .on("postgres_changes", { event: "*", schema: "public", table: "events" },
-        () => router.refresh())
+        () => look())
       .on("postgres_changes", { event: "*", schema: "public", table: "projects" },
-        () => router.refresh())
+        () => look())
       .on("postgres_changes", { event: "*", schema: "public", table: "runs" },
-        () => router.refresh())
+        () => look())
       .on("postgres_changes", { event: "*", schema: "public", table: "approvals" },
-        () => router.refresh())
+        () => look())
       .subscribe();
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [router]);
-  useAgentRecheck(data.agents.map(progressOf));
+  }, [look]);
 
   // A search still finds the hidden ones, and what waits on a decision always shows.
   const projects = useMemo(() => data.projects.filter((p) => !p.hidden), [data.projects]);
@@ -263,12 +263,13 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
   const { approval, repo, branch, project, scheduled, agentRepo } = view;
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const slow = useSlowStart();
   const decide = (decision: "approved" | "rejected") => {
     setError(null);
     start(async () => {
       const res = agentRepo && decision === "approved"
         ? await approveAgentJob(approval.id) : await decideApproval(approval.id, decision);
-      if (!res.ok) setError(res.error ?? "Could not record the decision.");
+      if (!slow.is(res) && !res.ok) setError(res.error ?? "Could not record the decision.");
     });
   };
   return (
@@ -291,7 +292,7 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
       <div className="mt-2 flex items-center gap-2">
         <button
           type="button"
-          disabled={pending}
+          disabled={pending || slow.waiting}
           onClick={() => decide("approved")}
           className="rounded-[7px] bg-good px-2.5 py-1 text-[12px] font-medium text-ground disabled:opacity-50"
         >
@@ -299,13 +300,14 @@ function ApprovalCard({ view, at }: { view: ApprovalView; at: Date }) {
         </button>
         <button
           type="button"
-          disabled={pending}
+          disabled={pending || slow.waiting}
           onClick={() => decide("rejected")}
           className="rounded-[7px] border border-line px-2.5 py-1 text-[12px] disabled:opacity-50"
         >
           Reject
         </button>
         {pending ? <span className="text-[11px] text-faint">saving…</span> : null}
+        {pending ? null : slow.note}
         {error ? <span className="text-[11px] text-bad">{error}</span> : null}
       </div>
     </li>

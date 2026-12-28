@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import type { AgentProgress, AgentState, RunStatus, TaskAgentRow } from "@koliseum/core";
-import { useRefresh } from "./refresh.tsx";
+import { useRefresh, useSteadyRefresh } from "./refresh.tsx";
 import { RunStatusDot } from "./bits.tsx";
 import { startAgent, stopAgent, type ActionResult } from "@/app/actions.ts";
 
@@ -69,13 +69,14 @@ export function TaskAgent({ task, onItsPage = false }: { task: TaskAgentRow; onI
   const refresh = useRefresh();
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const slow = useSlowStart();
   const { agent_progress: progress, agent_repo: repo, task_status: status } = task;
   if (!repo) return <p className="m-0 text-[12px] text-muted">Agents cannot be started for this project from here.</p>;
   const act = (doIt: () => Promise<ActionResult>) => {
     setError(null);
     start(async () => {
       const result = await doIt();
-      if (!result.ok) setError(result.error ?? "That did not go through. Try again.");
+      if (!slow.is(result) && !result.ok) setError(result.error ?? "That did not go through. Try again.");
       refresh();
     });
   };
@@ -92,12 +93,13 @@ export function TaskAgent({ task, onItsPage = false }: { task: TaskAgentRow; onI
           {progress ? null : <p className="m-0 text-[12px] text-muted">This {startEffect(repo, task.client)}</p>}
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || slow.waiting}
             onClick={() => act(() => startAgent(task.approval_id))}
             className="rounded-[8px] border-0 bg-accent px-3.5 py-2 text-[13px] font-semibold text-ground disabled:opacity-50"
           >
             {busy ? "Starting…" : progress ? "Start another agent" : "Start an agent"}
           </button>
+          {slow.note}
         </>
       ) : null}
       {isBusy(task) && !task.stop_requested_at ? (
@@ -115,19 +117,49 @@ export function TaskAgent({ task, onItsPage = false }: { task: TaskAgentRow; onI
   );
 }
 
-const STARTING_MS = 2_000;
+/** How long a start that got no answer can still go through. One took nearly 3 minutes. */
+const SLOW_MS = 5 * 60_000;
+const SLOW_LOOK_MS = 15_000;
+
+/**
+ * For a button that starts an agent. When the database is too slow to answer, the
+ * start may still go through, so the button waits and the page keeps looking.
+ */
+export function useSlowStart() {
+  const look = useSteadyRefresh();
+  const [state, setState] = useState<"no" | "waiting" | "over">("no");
+  useEffect(() => {
+    if (state !== "waiting") return;
+    const timer = setInterval(() => look("skip"), SLOW_LOOK_MS);
+    const end = setTimeout(() => setState("over"), SLOW_MS);
+    return () => { clearInterval(timer); clearTimeout(end); };
+  }, [state, look]);
+  return {
+    waiting: state === "waiting",
+    /** Takes note of an answer, and says whether it is still starting. */
+    is: (result: ActionResult) => { setState(result.slow ? "waiting" : "no"); return result.slow === true; },
+    note: state === "no" ? null : (
+      <span role="status" className="text-[12px] text-warn">
+        {state === "waiting" ? "Still starting, don't tap again. It can take a few minutes." : "It looks like it didn't start. You can try again."}
+      </span>
+    ),
+  };
+}
+
+const STARTING_MS = 5_000;
 const STOPPING_MS = 5_000;
 const WORKING_MS = 20_000;
 
-/** Looks again while an agent is on its way or working. */
+/** Looks again while an agent is on its way or working. Gives the look, for a page that has other reasons to. */
 export function useAgentRecheck(progress: (AgentProgress | "stopping" | null)[]) {
-  const refresh = useRefresh();
+  const look = useSteadyRefresh();
   const every = progress.includes("starting") ? STARTING_MS
     : progress.includes("stopping") ? STOPPING_MS
     : progress.some((p) => p === "started" || p === "running") ? WORKING_MS : null;
   useEffect(() => {
     if (!every) return;
-    const timer = setInterval(() => refresh(), every);
+    const timer = setInterval(() => look("skip"), every);
     return () => clearInterval(timer);
-  }, [every, refresh]);
+  }, [every, look]);
+  return look;
 }
