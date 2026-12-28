@@ -18,7 +18,7 @@ import { RefreshProvider } from "./refresh.tsx";
 const KEPT = "mini-chat";
 const WITHOUT = ["/chat", "/sign-in", "/mfa"];
 const NOTHING: OpenChat = {
-  conversation: null, messages: [], specs: [], cards: [], agents: [], files: [],
+  conversation: null, messages: [], specs: [], cards: [], research: [], agents: [], files: [],
   models: [], providers: [], selectedModel: "", web: "off", spentUsd: 0, capUsd: 0,
 };
 
@@ -89,7 +89,7 @@ function Box({ data, away, failed, onStarted, onNew }: {
   if (away) return null;
 
   return (
-    <div className={`pointer-events-none fixed inset-x-0 bottom-6 z-20 flex justify-center px-4 ${folds.menu ? "md:left-[48px]" : "md:left-[230px]"}`}>
+    <div className={`pointer-events-none print:hidden fixed inset-x-0 bottom-6 z-20 flex justify-center px-4 ${folds.menu ? "md:left-[48px]" : "md:left-[230px]"}`}>
       <section aria-label="Quick chat" className="pointer-events-auto flex w-full max-w-[560px] flex-col rounded-[18px] border border-line-strong bg-card shadow-[0_12px_40px_rgb(0_0_0/0.55)]">
         {started ? (
           <header className={`flex items-center gap-1 py-2 pr-2 pl-4 ${open ? "border-b border-line" : ""}`}>

@@ -7,7 +7,7 @@
  */
 
 import type {
-  AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, ClaudeAgentRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, NoticeKind, Project, Resource, Run, StoredEvent, SyncState, ScheduledAgent, TaskAgentRow, TodayTask, WebSwitch,
+  AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, ClaudeAgentRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, NoticeKind, Project, ResearchRow, Resource, Run, StoredEvent, SyncState, ScheduledAgent, TaskAgentRow, TodayTask, WebSwitch,
 } from "@koliseum/core";
 
 /** How many events and runs a card shows at a time, and their own pages. */
@@ -86,6 +86,7 @@ export interface SpendPeriod {
   chats: number;
   web: number;
   agents: number;
+  research: number;
 }
 
 /** One page of a longer list. */
@@ -157,6 +158,8 @@ export interface OpenChat {
   specs: ChatSpecRow[];
   /** Actions its replies suggested, in order. */
   cards: ChatCardRow[];
+  /** Research its cards started. */
+  research: ResearchRow[];
   /** Tasks its replies made whose spec is approved, newest first. */
   agents: TaskAgentRow[];
   /** Attached to its messages, in order. */

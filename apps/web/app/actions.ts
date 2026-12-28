@@ -162,6 +162,21 @@ export async function confirmChatAction(cardId: string, start = false): Promise<
   return { ok: true };
 }
 
+/** Sends the brief on a card, as it is on the page, to the researcher. The database checks the limit. */
+export async function startResearch(cardId: string, brief: string, model: string, limitUsd: number): Promise<ActionResult> {
+  const supabase = await createClient();
+  const failed = startFailed(await supabase.rpc("start_research", { action: cardId, brief, model, limit_usd: limitUsd }));
+  if (failed) return failed;
+  revalidatePath("/");
+  return { ok: true };
+}
+
+/** Has the researcher write up what it has read so far. */
+export async function stopResearch(id: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  return startFailed(await supabase.rpc("stop_research", { research: id })) ?? { ok: true };
+}
+
 /** Starts an agent on an approved spec. The database refuses a second one. */
 export async function startAgent(approvalId: string): Promise<ActionResult> {
   const supabase = await createClient();

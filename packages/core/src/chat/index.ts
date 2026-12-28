@@ -4,3 +4,4 @@ export { explain, writeReply, type LookupDeps, type WriteReplyDeps } from "./wri
 export * from "./files.ts";
 export * from "./read-export.ts";
 export * from "./folders.ts";
+export { reportParts, type ReportParts } from "./report-parts.ts";

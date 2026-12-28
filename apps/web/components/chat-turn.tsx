@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   FILE_LIMITS,
   type ChatCardRow, type ChatLine, type ChatModelRow, type ChatSpecRow, type ConversationRow, type Lookup,
-  type MessageRow, type MessageStatus, type TaskAgentRow, type WebSwitch,
+  type MessageRow, type MessageStatus, type ResearchRow, type TaskAgentRow, type WebSwitch,
 } from "@koliseum/core";
 import { stopReply } from "@/app/actions.ts";
 import type { OpenChat } from "@/lib/shapes.ts";
@@ -26,6 +26,7 @@ import { SpecAction } from "./chat-tools.tsx";
 import { dollars, modelLabel } from "./chat-words.ts";
 import { Markdown } from "./markdown.tsx";
 import { useRefresh } from "./refresh.tsx";
+import { ResearchCard, ResearchReport, useResearchRecheck, type ResearchChoices } from "./research.tsx";
 
 const RECHECK_MS = 2_000;
 /** In pixels. */
@@ -51,7 +52,7 @@ const UNLINKED = { project: null as string | null, context: false };
 
 export function useChatTurn(data: OpenChat, onStarted: (id: string) => void, link = UNLINKED) {
   const refresh = useRefresh();
-  const { conversation, messages, cards, agents, models } = data;
+  const { conversation, messages, cards, research, agents, models } = data;
   const [picked, setModel] = useState<string | null>(null);
   const model = picked ?? data.selectedModel;
   const [webPicked, setWeb] = useState<boolean | null>(null);
@@ -81,6 +82,7 @@ export function useChatTurn(data: OpenChat, onStarted: (id: string) => void, lin
     const timer = setInterval(() => refresh(), RECHECK_MS);
     return () => clearInterval(timer);
   }, [unfinished, refresh]);
+  useResearchRecheck(research);
   useAgentRecheck([...cards.map((c) => c.agent_progress), ...agents.map(progressOf)]);
 
   const chosenModel = models.find((m) => m.id === model);
@@ -201,7 +203,7 @@ export function Thread({ turn, className, follow = false }: {
   /** Keeps up with a reply being written, unless scrolled away from its end. */
   follow?: boolean;
 }) {
-  const { data: { conversation, specs, cards, agents, files, models, messages }, live, shown, model } = turn;
+  const { data: { conversation, specs, cards, research, agents, files, models, providers, spentUsd, capUsd, messages }, live, shown, model } = turn;
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = scroller.current;
@@ -222,6 +224,8 @@ export function Thread({ turn, className, follow = false }: {
         ) : null}
         {shown.map((m) => m.role === "user"
           ? <Question key={m.id} text={m.content} files={files.filter((f) => f.message_id === m.id)} />
+          : research.some((r) => r.message_id === m.id)
+          ? <ResearchReport key={m.id} job={research.find((r) => r.message_id === m.id)!} text={m.content} models={models} />
           : (
             <Reply
               key={m.id}
@@ -230,6 +234,8 @@ export function Thread({ turn, className, follow = false }: {
               source={conversation?.source ?? "koliseum"}
               spec={specs.find((s) => s.message_id === m.id)}
               cards={cards.filter((c) => c.message_id === m.id)}
+              research={research}
+              choices={{ models, providers, spentUsd, capUsd }}
               task={agents.find((t) => t.message_id === m.id)}
               chatTitle={conversation?.title ?? ""}
             />
@@ -372,18 +378,21 @@ function Question({ text, files }: { text: string; files: ShownFile[] }) {
   );
 }
 
-function Reply({ message: m, models, source, spec, cards, task, chatTitle }: {
+function Reply({ message: m, models, source, spec, cards, research, choices, task, chatTitle }: {
   message: MessageRow;
   models: ChatModelRow[];
   source: ConversationRow["source"];
   spec: ChatSpecRow | undefined;
   cards: ChatCardRow[];
+  research: ResearchRow[];
+  choices: ResearchChoices;
   task: TaskAgentRow | undefined;
   chatTitle: string;
 }) {
   const tokens = (m.input_tokens ?? 0) + (m.cached_input_tokens ?? 0) + (m.cache_write_tokens ?? 0) + (m.output_tokens ?? 0);
   // A task card is already the way to send this reply on, unless it was put away or its spec was rejected.
-  const hasTask = cards.some((c) => c.kind === "start" ||
+  // Research is a question, not a job for an agent.
+  const hasTask = cards.some((c) => c.kind === "start" || c.kind === "research" ||
     (c.kind === "task" && (c.state === "suggested" || (c.state === "confirmed" && spec?.decision !== "rejected"))));
   return (
     <div>
@@ -398,7 +407,9 @@ function Reply({ message: m, models, source, spec, cards, task, chatTitle }: {
       {m.error || ENDED[m.status] ? (
         <p className={`mt-2 mb-0 text-[12px] ${m.error ? "text-bad" : "text-warn"}`}>{m.error ?? ENDED[m.status]}</p>
       ) : null}
-      {m.status === "streaming" ? null : cards.map((c) => <ChatCard key={c.id} card={c} spec={spec} task={task} />)}
+      {m.status === "streaming" ? null : cards.map((c) => c.kind === "research"
+        ? <ResearchCard key={c.id} card={c} job={research.find((r) => r.action_id === c.id)} choices={choices} />
+        : <ChatCard key={c.id} card={c} spec={spec} task={task} />)}
       {m.content && m.status !== "streaming" && !hasTask ? <SpecAction message={m} spec={spec} task={task} chatTitle={chatTitle} /> : null}
     </div>
   );

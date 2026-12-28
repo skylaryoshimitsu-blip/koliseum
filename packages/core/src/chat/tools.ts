@@ -73,6 +73,8 @@ const LOOKUP_TIMEOUT_MS = 15_000;
 const MAX_OUTPUT = 20_000;
 const LAST_LINES = 25;
 export const MEMORY_LOOKUPS = 4;
+/** Left out of a client's chats; the database refuses it there too. */
+export const RESEARCH_TOOL = "suggest_research";
 export const WEB_QUESTIONS = 3;
 /** Less than this is not worth starting a web question for. */
 const MIN_WEB_MS = 8_000;
@@ -235,6 +237,19 @@ const TOOLS: Tool[] = [
     label: () => CARD,
     run: ({ title, spec, project }, { rpc, message, signal }) =>
       rpc("chat_suggest_task", { message, title: text(title), spec: text(spec), project: text(project) }, signal),
+  },
+  {
+    name: RESEARCH_TOOL,
+    suggests: true,
+    description: "Put a card under your reply that offers deep research on the public web: a separate researcher works for several minutes, reads many pages and brings a report with sources back into this chat. " +
+      "The owner sees the brief, the model and a spending limit, and starts it there. It sees only the brief. One a reply.",
+    parameters: schema({
+      title: { type: "string", description: "What it is about, up to 120 characters." },
+      brief: { type: "string", description: "Up to 4,000 characters, and it has to stand on its own: the question, what matters in the answer, what to compare or leave out, the place and dates it is about. Nothing private: no client's name, and nothing the public could not know that it does not need." },
+    }, ["title", "brief"]),
+    label: () => CARD,
+    run: ({ title, brief }, { rpc, message, signal }) =>
+      rpc("chat_suggest_research", { message, title: text(title), brief: text(brief) }, signal),
   },
   {
     name: "suggest_decision",
