@@ -391,7 +391,7 @@ Some agents stay scheduled tasks in Claude, because Koliseum can't start or answ
 `claude_agents` has a row for each, with a copy of its schedule; which ones there are is
 recorded in the database and nowhere here. Each one's instructions in Claude tell it to call
 `report_claude_agent` when it starts and when it ends or needs the owner, through the owner's
-Supabase connection. Only that connection may call it: no sign-in or key of the app can.
+Supabase connection. No sign-in may call it, the owner's included.
 
 The `claude-agents` pg_cron job looks every five minutes. One that was due half an hour ago and
 said nothing **didn't run**; one that started and said nothing for three hours **went quiet**.
