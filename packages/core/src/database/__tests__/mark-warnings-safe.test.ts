@@ -37,7 +37,7 @@ beforeAll(async () => {
     ${defined("20261223060843_chat", "create function private.is_owner_verified()")}
     grant usage on schema public, auth, private to anon, authenticated;
   `);
-  await db.exec(migration("20261228070000_mark_warnings_safe"));
+  await db.exec(migration("20261228070947_mark_warnings_safe"));
 });
 afterAll(() => db.close());
 beforeEach(() => db.exec("reset role; update public.database_warnings set safe_at = null"));
