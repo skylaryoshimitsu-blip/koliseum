@@ -7,7 +7,7 @@
  */
 
 import type {
-  AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, NoticeKind, Project, Resource, Run, StoredEvent, SyncState, ScheduledAgent, TaskAgentRow, TodayTask, WebSwitch,
+  AgentRow, AgentSetupRow, Approval, AutomationView, ChatCardRow, ChatFilter, ChatListRow, ChatModelRow, ChatSpecRow, ClaudeAgentRow, Connection, ConversationRow, DatabaseWarning, MessageFileRow, MessageRow, ModelProviderRow, NoticeKind, Project, Resource, Run, StoredEvent, SyncState, ScheduledAgent, TaskAgentRow, TodayTask, WebSwitch,
 } from "@koliseum/core";
 
 /** How many events and runs a card shows at a time, and their own pages. */
@@ -62,6 +62,8 @@ export interface HomeData {
   warnings: DatabaseWarning[];
   /** For the Today card: every agent, and tasks in progress or finished in the last day. */
   schedule: ScheduledAgent[];
+  /** Agents in Claude that wait for the owner or went wrong. */
+  claudeAgents: ClaudeAgentRow[];
   tasks: TodayTask[];
   /** This month's AI spend, or null when it could not be read. */
   spend: AiSpend | null;
@@ -122,6 +124,8 @@ export interface UnfinishedProject {
 
 export interface AgentsData {
   agents: AgentView[];
+  /** Those that run in Claude by themselves. */
+  claude: ClaudeAgentRow[];
   /** The projects an agent can work on. */
   projects: { id: string; name: string; repo: string }[];
   /** What it can run with, besides the standard one. */

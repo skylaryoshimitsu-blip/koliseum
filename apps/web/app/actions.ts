@@ -236,6 +236,16 @@ export async function setAgentPaused(agentId: string, paused: boolean): Promise<
   return { ok: true };
 }
 
+/** The owner has dealt with what an agent in Claude was waiting for, or with one that went wrong. */
+export async function handleClaudeAgent(agent: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("handle_claude_agent", { agent });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/agents");
+  revalidatePath("/");
+  return { ok: true };
+}
+
 /** Approves an agent's waiting job and starts it. When it cannot start, it keeps waiting. */
 export async function approveAgentJob(approvalId: string): Promise<ActionResult> {
   const supabase = await createClient();

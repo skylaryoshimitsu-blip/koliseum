@@ -170,6 +170,20 @@ export interface AgentRow {
   setup: string | null;
 }
 
+/** An agent that runs in Claude by itself and reports here. See `public.claude_agents`. */
+export interface ClaudeAgentRow {
+  key: string;
+  name: string;
+  task_id: string;
+  schedule: string;
+  next_due_at: Timestamp | null;
+  state: "new" | "started" | "waiting" | "finished" | "failed" | "missed" | "quiet";
+  summary: string | null;
+  session_id: string | null;
+  reported_at: Timestamp | null;
+  handled_at: Timestamp | null;
+}
+
 /** A scheduled task with its own model and accounts. See `public.agent_setups`. */
 export interface AgentSetupRow {
   id: string;

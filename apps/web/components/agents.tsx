@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import type { AgentsData, AgentView } from "@/lib/shapes.ts";
 import { runAgent, saveAgent, setAgentPaused, type ActionResult } from "@/app/actions.ts";
 import { isBusy, progressOf, startEffect, TaskAgent, useAgentRecheck } from "./agent-work.tsx";
+import { ClaudeAgents } from "./claude-agents.tsx";
 import { AgentSetups, STANDARD } from "./agent-setups.tsx";
 import { FIELD, Panel, QUIET, sinceWords, SOLID } from "./bits.tsx";
 
@@ -38,12 +39,18 @@ export function Agents({ data, now }: { data: AgentsData; now: string }) {
       <header className="flex flex-wrap items-start gap-3">
         <div>
           <h1 className="m-0 text-[26px] font-bold tracking-[-0.01em]">Agents</h1>
-          <p className="mt-1 mb-0 text-[13px] text-muted">Each has one job, run by you or on a schedule. Nothing starts without your tap.</p>
+          <p className="mt-1 mb-0 text-[13px] text-muted">{data.claude.length ? "Each has one job. Agents run by Koliseum start only with your tap; the ones in Claude start by themselves." : "Each has one job, run by you or on a schedule. Nothing starts without your tap."}</p>
         </div>
         {adding ? null : <button type="button" onClick={() => setAdding(true)} className={`${SOLID} sm:ml-auto`}>New agent</button>}
       </header>
       {adding ? (
         <Panel title="New agent"><AgentForm agent={null} projects={projects} setups={setups} onClose={() => setAdding(false)} /></Panel>
+      ) : null}
+      {data.claude.length ? (
+        <>
+          <ClaudeAgents agents={data.claude} at={new Date(now)} />
+          <h2 className="mt-1 mb-0 text-[13px] font-semibold text-muted">Run by Koliseum</h2>
+        </>
       ) : null}
       {agents.length === 0 && !adding ? <p className="m-0 text-[13px] text-muted">No agents yet.</p> : null}
       {agents.map((a) => <Agent key={a.id} agent={a} projects={projects} setups={setups} at={new Date(now)} />)}
