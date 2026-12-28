@@ -23,7 +23,8 @@ function redact(text) {
 
 // ../../packages/core/src/chat/research.ts
 var FOR_LOOKING = 0.8;
-var WRITE_CENTS = 30;
+var WRITE_CENTS = 100;
+var MOST_PAST_CENTS = 150;
 var MAX_MINUTES = 40;
 var MAX_WRITING_MINUTES = 10;
 var SETTLE_MINUTES = 3;
@@ -66,19 +67,32 @@ async function workOnResearch(job, deps) {
   };
   if (paused && seen.stopped === "refusal") return await finish("Claude declined to research this.");
   if (session.status === "terminated") return await finish("It broke off at Anthropic before there was a report.");
+  const limit = paused && seen.stopped === "budget_reached";
+  if (limit && seen.report && /^## Sources/m.test(seen.report)) return await finish();
+  const more = dollars(Math.max(Math.round(job.limit_usd * 100), Math.ceil(spent) + WRITE_CENTS));
   if (writing) {
     now.state = "writing";
     const minutes = job.writing_minutes ?? 0;
+    console.log(`research: ${job.id} writing, ${session.status} ${seen.stopped ?? "going"}, ${spent} cents, report ${seen.report?.length ?? 0}`);
+    if (paused && spent < job.limit_usd * 100 + MOST_PAST_CENTS && minutes <= MAX_WRITING_MINUTES) {
+      if (limit) {
+        await client.beta.sessions.update(job.session_id, { budget: more });
+        return await deps.save(now);
+      }
+      if (!seen.report && minutes > SETTLE_MINUTES) {
+        await client.beta.sessions.update(job.session_id, { budget: more });
+        await client.beta.sessions.events.send(job.session_id, { events: [{ type: "user.message", content: [{ type: "text", text: WRITE_UP }] }] });
+        return await deps.save(now);
+      }
+    }
     if (paused && (seen.report || minutes > SETTLE_MINUTES)) return await finish("It was stopped before it had anything to write up.");
     if (minutes > MAX_WRITING_MINUTES) return await finish("It took too long to write the report.");
     return await deps.save(now);
   }
   if (paused && seen.stopped === "end_turn" && seen.report) return await finish();
-  const limit = seen.stopped === "budget_reached" && paused;
   const short = limit ? "limit" : job.stop_asked ? "stopped" : job.minutes > MAX_MINUTES || paused ? "time" : null;
   if (!short) return await deps.save(now);
-  const cents = Math.max(Math.round(job.limit_usd * 100), Math.ceil(spent) + WRITE_CENTS);
-  await client.beta.sessions.update(job.session_id, { budget: dollars(cents) });
+  await client.beta.sessions.update(job.session_id, { budget: more });
   await client.beta.sessions.events.send(job.session_id, {
     events: [{ type: "user.interrupt" }, { type: "user.message", content: [{ type: "text", text: WRITE_UP }] }]
   });
@@ -151,6 +165,7 @@ async function read(client, session) {
       }
     } else if (event.type === "user.message") {
       text = [];
+      stopped = null;
     } else if (event.type === "agent.message") {
       text.push(event.content.map((b) => b.type === "text" ? b.text : "").join(""));
     } else if (event.type === "session.status_idle") {

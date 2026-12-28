@@ -63,8 +63,13 @@ export interface ResearchDeps {
 
 /** Of the limit, what looking things up may use. The rest is for writing up. */
 const FOR_LOOKING = 0.8;
-/** Room for the write-up when the last step went past the limit. */
-const WRITE_CENTS = 30;
+/**
+ * Room for the write-up, past the limit if need be: a report has to read everything found
+ * once more, and without it all that was spent is lost.
+ */
+const WRITE_CENTS = 100;
+/** Past the limit by this much, it gets no more. */
+const MOST_PAST_CENTS = 150;
 const MAX_MINUTES = 40;
 const MAX_WRITING_MINUTES = 10;
 /** After asking for the write-up, a pause without a report is not the end yet. */
@@ -132,22 +137,38 @@ export async function workOnResearch(job: ResearchJob, deps: ResearchDeps): Prom
 
   if (paused && seen.stopped === "refusal") return await finish("Claude declined to research this.");
   if (session.status === "terminated") return await finish("It broke off at Anthropic before there was a report.");
+  // The money can run out in the middle of the report, or right as it is finished.
+  const limit = paused && seen.stopped === "budget_reached";
+  if (limit && seen.report && /^## Sources/m.test(seen.report)) return await finish();
+  const more = dollars(Math.max(Math.round(job.limit_usd * 100), Math.ceil(spent) + WRITE_CENTS));
   if (writing) {
     now.state = "writing";
     const minutes = job.writing_minutes ?? 0;
+    console.log(`research: ${job.id} writing, ${session.status} ${seen.stopped ?? "going"}, ${spent} cents, report ${seen.report?.length ?? 0}`);
+    // All that was read is lost without a report, so a pause short of one gets more money and time.
+    if (paused && spent < job.limit_usd * 100 + MOST_PAST_CENTS && minutes <= MAX_WRITING_MINUTES) {
+      if (limit) {
+        // It goes on by itself from where it paused.
+        await client.beta.sessions.update(job.session_id, { budget: more });
+        return await deps.save(now);
+      }
+      if (!seen.report && minutes > SETTLE_MINUTES) {
+        await client.beta.sessions.update(job.session_id, { budget: more });
+        await client.beta.sessions.events.send(job.session_id, { events: [{ type: "user.message", content: [{ type: "text", text: WRITE_UP }] }] });
+        return await deps.save(now);
+      }
+    }
     if (paused && (seen.report || minutes > SETTLE_MINUTES)) return await finish("It was stopped before it had anything to write up.");
     if (minutes > MAX_WRITING_MINUTES) return await finish("It took too long to write the report.");
     return await deps.save(now);
   }
   if (paused && seen.stopped === "end_turn" && seen.report) return await finish();
 
-  const limit = seen.stopped === "budget_reached" && paused;
   const short = limit ? "limit" : job.stop_asked ? "stopped" : job.minutes > MAX_MINUTES || paused ? "time" : null;
   if (!short) return await deps.save(now);
 
   // The part kept back is released now, for the write-up alone.
-  const cents = Math.max(Math.round(job.limit_usd * 100), Math.ceil(spent) + WRITE_CENTS);
-  await client.beta.sessions.update(job.session_id, { budget: dollars(cents) });
+  await client.beta.sessions.update(job.session_id, { budget: more });
   await client.beta.sessions.events.send(job.session_id, {
     events: [{ type: "user.interrupt" }, { type: "user.message", content: [{ type: "text", text: WRITE_UP }] }],
   });
@@ -230,7 +251,9 @@ async function read(client: Anthropic, session: string): Promise<Seen> {
         steps.push({ kind: "page", text: url.slice(0, 300) });
       }
     } else if (event.type === "user.message") {
+      // A pause from before the write-up was asked for says nothing about the write-up.
       text = [];
+      stopped = null;
     } else if (event.type === "agent.message") {
       text.push(event.content.map((b) => b.type === "text" ? b.text : "").join(""));
     } else if (event.type === "session.status_idle") {
