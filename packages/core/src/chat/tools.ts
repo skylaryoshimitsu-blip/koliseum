@@ -151,17 +151,19 @@ const TOOLS: Tool[] = [
   {
     name: "read_past_chat",
     remembers: true,
-    description: "What was said in one saved chat around one message, or at its end. Read it before you say what was decided: the lines from past_chats are only pieces.",
+    description: "The messages in one saved chat that are most about some words, oldest first. Read it before you say what was decided: the lines from past_chats are only pieces.",
     parameters: schema({
       id: { type: "string", description: "The chat's id from past_chats." },
       title: { type: "string", description: "Its title." },
-      at: { type: "integer", description: "A message's at. To read on, the earlier or later of the last answer. Leave it out for the end of the chat." },
-    }, ["id", "title"]),
+      words: { type: "string", description: "1 to 6 words for what you want from it, such as price or deadline. Not the chat's own subject: its title already says that." },
+      at: { type: "integer", description: "Only to see what was said right around one message: its at." },
+    }, ["id", "title", "words"]),
     label: (args) => `Read: ${(text(args["title"]) ?? "an old chat").slice(0, 60)}`,
     run: (args, { rpc, message, signal }) => rpc("chat_read_past_chat", {
       message,
       chat: uuid(args["id"], "Use the id of a chat from past_chats."),
       around: Number.isSafeInteger(args["at"]) ? args["at"] : null,
+      words: text(args["words"]),
     }, signal),
   },
   {
