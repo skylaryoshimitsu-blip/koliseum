@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# This repo is public: refuse a push that would publish a client's name, a checklist or a grade.
+# Turned on with: git config core.hooksPath .githooks
+if ! python3 "$(git rev-parse --show-toplevel)/.githooks/private.py" --push >&2; then
+  echo "Push blocked. Nothing was sent." >&2
+  exit 1
+fi

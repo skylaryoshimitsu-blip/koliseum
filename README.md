@@ -211,6 +211,10 @@ signed up (`push_devices`), each new row also calls the `alerts` function, which
 web push. That function makes its signing key on first use and the database keeps it in Vault
 as `push_key`; replacing the key means every device has to be turned on again.
 
+A watcher (agent-kit's, on the owner's computer) checks in through `agent-ingest` every 10 minutes.
+`quiet-watchers` looks every 5 minutes for one that is on shift and has been silent for 25, and
+raises one alert for each silence, here and in Discord.
+
 ### Chat
 
 `chat` writes the replies on the Chat screen. It is the only place the model
@@ -542,6 +546,9 @@ production address only, so previews of this page cannot load prospects.
   force-pushing or rewriting history.
 - **No commits on `main`.** Enforced by `.githooks/pre-commit`, which the root
   `prepare` script installs via `core.hooksPath` on `pnpm install`.
+- **No client names.** This repo is public. `.githooks/pre-push` blocks a push that holds one, and
+  `pnpm test` looks for them too. Both read `CLIENT_NAMES`, from the environment or
+  `~/.agent-kit/secrets.env`, and refuse without it.
 
 ## Database
 
