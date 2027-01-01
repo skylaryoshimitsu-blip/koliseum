@@ -17,6 +17,9 @@
  * And it keeps what a session posts to Discord (action "notice"), and answers
  * whether the owner wants that kind of message in Discord as well.
  *
+ * And it takes a watcher's check-in (action "checkin"), so the database can tell the
+ * owner when one goes quiet during its shift.
+ *
  * Authentication: this function does its own, so it is deployed with verify_jwt
  * off. The caller presents x-ingest-secret, compared inside the database against
  * a value held in Vault (public.agent_ingest_secret_matches). The secret is
@@ -26,7 +29,7 @@
  * small, validated shape; it never runs caller-supplied SQL.
  */
 
-type Action = "open" | "update" | "close" | "gate" | "gate_status" | "stop_status" | "notice";
+type Action = "open" | "update" | "close" | "gate" | "gate_status" | "stop_status" | "notice" | "checkin";
 const ACTIONS: ReadonlySet<string> = new Set([
   "open",
   "update",
@@ -35,6 +38,7 @@ const ACTIONS: ReadonlySet<string> = new Set([
   "gate_status",
   "stop_status",
   "notice",
+  "checkin",
 ]);
 const STATUSES: ReadonlySet<string> = new Set([
   "running",
@@ -161,6 +165,27 @@ async function takeNotice(
   ]);
   // One that couldn't be kept is always worth posting.
   return json(200, { ok: kept, action: "notice", discord: discord || !kept });
+}
+
+/** A watcher is alive. The database checks what it says about its shift. */
+async function takeCheckin(
+  url: string,
+  serviceKey: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const [watcher, repo, hours, days, time_zone] = ["watcher", "repo", "hours", "days", "time_zone"]
+    .map((key) => String(body[key] ?? "").trim());
+  if (!watcher || !repo) return json(400, { ok: false, error: "watcher and repo are required" });
+  const kept = await fetch(`${url}/rest/v1/rpc/watcher_checkin`, {
+    method: "POST",
+    headers: restHeaders(serviceKey),
+    body: JSON.stringify({ watcher, repo: (await knownRepo(url, serviceKey, repo)).name, hours, days, time_zone }),
+  });
+  if (!kept.ok) {
+    console.log(`agent-ingest: checkin failed ${kept.status}`);
+    return json(kept.status < 500 ? 400 : 502, { ok: false, error: "check-in not kept" });
+  }
+  return json(200, { ok: true, action: "checkin" });
 }
 
 /**
@@ -379,7 +404,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!ACTIONS.has(action)) {
     return json(400, {
       ok: false,
-      error: "action must be open, update, close, gate, gate_status, stop_status or notice",
+      error: "action must be open, update, close, gate, gate_status, stop_status, notice or checkin",
     });
   }
 
@@ -389,6 +414,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (action === "gate_status") return await readGateStatus(url, serviceKey, body);
   if (action === "stop_status") return await readStopStatus(url, serviceKey, body);
   if (action === "notice") return await takeNotice(url, serviceKey, body);
+  if (action === "checkin") return await takeCheckin(url, serviceKey, body);
 
   const sessionId = String(body["session_id"] ?? "").trim();
   let repo = String(body["repo"] ?? "").trim();
