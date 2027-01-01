@@ -15,8 +15,8 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOME = os.environ.get("AGENT_KIT_HOME") or os.path.expanduser("~/.agent-kit")
-# Lines that named a client before this test existed, until they are cleaned up. Only ever lower these.
-KNOWN = {"supabase/migrations/20261224014840_client_repos.sql": 6}
+# Lines that may name a client, by file. None do; keep it that way.
+KNOWN = {}
 PRIVATE_FILE = re.compile(r"(^|/)(checklist[^/]*\.md|checklist-versions/.*|log\.jsonl|gate\.log|claims\.json|suggested\.md)$")
 PRIVATE_TEXT = re.compile(r"^CL-\d+ |^# Review gate: PR #\d|^## (Confirmed|Disputed|Refuted): ", re.M)
 

@@ -40,7 +40,7 @@ beforeAll(async () => {
     ${made("create trigger notices_alert", ";")}
     grant usage on schema public, private to anon, authenticated, service_role;
   `);
-  await db.exec(migration("20261231173000_watcher_checkins_and_alert_titles"));
+  await db.exec(migration("20270101085742_watcher_checkins_and_alert_titles"));
 }, 30_000);
 afterAll(() => db.close());
 beforeEach(() => db.exec(`reset role; truncate public.watchers, public.alerts, public.posts, public.notices;
