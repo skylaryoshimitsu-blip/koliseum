@@ -17,8 +17,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOME = os.environ.get("AGENT_KIT_HOME") or os.path.expanduser("~/.agent-kit")
 # Lines that may name a client, by file. None do; keep it that way.
 KNOWN = {}
-PRIVATE_FILE = re.compile(r"(^|/)(checklist[^/]*\.md|checklist-versions/.*|log\.jsonl|gate\.log|claims\.json|suggested\.md)$")
-PRIVATE_TEXT = re.compile(r"^CL-\d+ |^# Review gate: PR #\d|^## (Confirmed|Disputed|Refuted): ", re.M)
+PRIVATE_FILE = re.compile(r"(^|/)(general\.md|(general-)?checklist[^/]*\.md|checklist-versions/.*|log\.jsonl|gate\.log|claims\.json|suggested\.md)$")
+PRIVATE_TEXT = re.compile(r"^(CL|G)-\d+ |^# Review gate: PR #\d|^## (Confirmed|Disputed|Refuted): ", re.M)
 
 
 def git(*args):
